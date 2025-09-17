@@ -1,0 +1,60 @@
+# Node dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Logs
+logs
+*.log
+logs/*.log
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# Runtime data
+lib-cov
+coverage/
+.nyc_output
+dist/
+build/
+.cache/
+
+# Environment variables
+.env
+.env.*       # in case you have multiple (e.g., .env.production)
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.sublime-workspace
+*.sublime-project
+
+# Temporary files
+tmp/
+temp/
+
+# Uploads (if storing locally during dev)
+uploads/
+videos/
+thumbnails/
+
+# Docker
+docker-compose.override.yml
+*.tar
+*.bak
+
+# Redis / Mongo local dump files
+dump/
+*.rdb
+*.bson
+*.json
+
+# Optional: lockfiles if you don’t want to commit them
+# package-lock.json
+# yarn.lock

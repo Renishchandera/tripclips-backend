@@ -9,11 +9,12 @@ const cors = require("cors");
 const authRoutes = require("./routes/auth.routes");
 const videoRoutes = require("./routes/video.routes");
 const itineraryRoutes = require("./routes/itinerary.routes");
-const placeRoutes = require("./routes/place.routes");
 const commentRoutes = require("./routes/comment.routes");
 const likeRoutes = require("./routes/like.routes");
 const subscriptionRoutes = require("./routes/subscription.routes");
 const adminRoutes = require("./routes/admin.routes");
+const placeRoutes = require('./routes/place.routes');
+
 
 const app = express();
 
@@ -30,6 +31,8 @@ app.use("/api/comments", commentRoutes);
 app.use("/api", likeRoutes);
 app.use('/api/admin', adminRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
+app.use('/api/itineraries', itineraryRoutes);
+app.use('/api/places', placeRoutes);
 // app.use("/api/itineraries", itineraryRoutes);
 // app.use("/api/places", placeRoutes);
 // app.use("/api/comments", commentRoutes);

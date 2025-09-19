@@ -9,6 +9,7 @@ module.exports = async (req, res, next) => {
     console.log("In Auth Middleware")
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     console.log(decoded);
+    req.userId = decoded.id;
     req.user = await User.findById(decoded.id).select("_id username email avatarUrl");
     if (!req.user) return res.status(401).json({ message: "User not found" });
 

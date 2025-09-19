@@ -149,6 +149,9 @@ async function recordViewAsync(videoId, userId, ipAddress) {
       });
 
       await Video.findByIdAndUpdate(videoId, { $inc: { viewsCount: 1 } });
+      console.log("View Recorded");
+    }else{
+      console.log("View Existing");
     }
   } catch (err) {
     console.error("Error recording view:", err);

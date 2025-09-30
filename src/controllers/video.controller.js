@@ -94,7 +94,7 @@ exports.getOne = async (req, res, next) => {
   try {
     // First get the video and populate uploader info
     const v = await Video.findById(req.params.id)
-      .populate("uploadedBy", "username avatarUrl");
+      .populate("uploadedBy", "username avatarUrl subscribersCount"); // Populate uploader info
     
     if (!v) return res.status(404).json({ message: "Not found" });
     

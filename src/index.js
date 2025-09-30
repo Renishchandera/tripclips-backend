@@ -14,6 +14,7 @@ const likeRoutes = require("./routes/like.routes");
 const subscriptionRoutes = require("./routes/subscription.routes");
 const adminRoutes = require("./routes/admin.routes");
 const placeRoutes = require('./routes/place.routes');
+const userRoutes = require("./routes/user.routes");
 
 
 const app = express();
@@ -33,6 +34,7 @@ app.use('/api/admin', adminRoutes);
 app.use("/api/subscriptions", subscriptionRoutes);
 app.use('/api/itineraries', itineraryRoutes);
 app.use('/api/places', placeRoutes);
+app.use("/api/users", userRoutes);
 // app.use("/api/itineraries", itineraryRoutes);
 // app.use("/api/places", placeRoutes);
 // app.use("/api/comments", commentRoutes);

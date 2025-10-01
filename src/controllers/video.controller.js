@@ -31,6 +31,7 @@ exports.createFromCloudinary = async (req, res, next) => {
     // Populate the uploadedBy field before sending response
     await doc.populate("uploadedBy", "username avatarUrl");
     
+    
     res.status(201).json(doc);
   } catch (e) {
     next(e);
@@ -54,7 +55,7 @@ exports.list = async (req, res, next) => {
 
     const [items, total] = await Promise.all([
       Video.find(filter)
-        .populate("uploadedBy", "username avatarUrl") 
+        .populate("uploadedBy", "username avatarUrl")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit)),
@@ -81,47 +82,46 @@ exports.list = async (req, res, next) => {
 //       { $inc: { viewsCount: 1 } }, // Increment view count
 //       { new: true } // Return the updated document
 //     ).populate("uploadedBy", "username avatarUrl"); // Populate uploader info
-    
+
 //     if (!v) return res.status(404).json({ message: "Not found" });
-    
+
 //     res.json(v);
 //   } catch (e) {
 //     next(e);
 //   }
 // };
 // Update the getOne method in video.controller.js
+// In video.controller.js - getOne method
+// In video.controller.js
 exports.getOne = async (req, res, next) => {
   try {
-    // First get the video and populate uploader info
-    const v = await Video.findById(req.params.id)
-      .populate("uploadedBy", "username avatarUrl subscribersCount"); // Populate uploader info
-    
-    if (!v) return res.status(404).json({ message: "Not found" });
-    
-    // Record the view (but don't wait for it to complete)
-    // This prevents the view counting from slowing down the response
-    recordViewAsync(req.params.id, req.user ? req.user.id : null, req.ip);
-    
+    const video = await Video.findById(req.params.id)
+      .populate("uploadedBy", "username avatarUrl subscribersCount");
 
-    // 2. Check if user has liked it
+    if (!video) return res.status(404).json({ message: "Video not found" });
+
+    // Record view with YouTube-like rules (don't await)
+    //this.recordViewAsync(req.params.id, req.user?.id, req);
+
+    // Check user engagement
     let likedByUser = false;
-    if (req.user) {
-      const like = await Like.findOne({
-        user: req.user.id,
-        video: v._id
-      });
-      likedByUser = !!like;
-    }
-     // subscribed?
-      const sub = await Subscription.findOne({
-        subscriber: req.user.id,
-        channel: v.uploadedBy._id
-      });
-      subscribedByUser = !!sub;
+    let subscribedByUser = false;
 
+    if (req.user) {
+      const [like, subscription] = await Promise.all([
+        Like.findOne({ user: req.user.id, video: video._id }),
+        Subscription.findOne({
+          subscriber: req.user.id,
+          channel: video.uploadedBy._id
+        })
+      ]);
+
+      likedByUser = !!like;
+      subscribedByUser = !!subscription;
+    }
 
     res.json({
-      ...v.toObject(),
+      ...video.toObject(),
       likedByUser,
       subscribedByUser
     });
@@ -130,33 +130,49 @@ exports.getOne = async (req, res, next) => {
   }
 };
 
-// Helper function to record views asynchronously
-async function recordViewAsync(videoId, userId, ipAddress) {
+//NOT NEEDED: this will be handled in videoView.controller.js
+//and frontend calls that directly.
+exports.recordViewAsync = async (videoId, userId, req) => {
   try {
-    const existingView = await VideoView.findOne({
+    const ipAddress = getClientIP(req);
+    const userAgent = req.headers['user-agent'];
+    const sessionId = ViewValidationService.generateSessionId(req);
+    const country = ViewValidationService.extractCountry(req);
+    const deviceType = ViewValidationService.detectDeviceType(userAgent);
+
+    // Check view eligibility
+    const validation = await ViewValidationService.isViewEligible(
+      videoId, userId, ipAddress, sessionId, userAgent
+    );
+
+    if (!validation.eligible) {
+      console.log(`⏭️ Async view rejected: ${validation.reason}`);
+      return;
+    }
+
+    // Create view record
+    const viewRecord = await VideoView.create({
+      user: userId,
       video: videoId,
-      $or: [
-        { user: userId },
-        { ipAddress: ipAddress }
-      ]
+      ipAddress: ipAddress,
+      userAgent: userAgent,
+      sessionId: sessionId,
+      country: country,
+      deviceType: deviceType,
+      isValidView: true
     });
 
-    if (!existingView) {
-      await VideoView.create({
-        user: userId,
-        video: videoId,
-        ipAddress: ipAddress
-      });
+    // Increment view count
+    await Video.findByIdAndUpdate(videoId, {
+      $inc: { viewsCount: 1 }
+    });
 
-      await Video.findByIdAndUpdate(videoId, { $inc: { viewsCount: 1 } });
-      console.log("View Recorded");
-    }else{
-      console.log("View Existing");
-    }
+    console.log("✅ Async view counted for video:", videoId);
+
   } catch (err) {
-    console.error("Error recording view:", err);
+    console.error("Async view recording error:", err);
   }
-}
+};
 
 // Remove from DB + Cloudinary
 exports.remove = async (req, res, next) => {
@@ -166,9 +182,11 @@ exports.remove = async (req, res, next) => {
 
     await cloudinary.uploader.destroy(v.publicId, { resource_type: "video" });
     await v.deleteOne();
-
+   
     res.json({ message: "Deleted" });
   } catch (e) {
     next(e);
   }
 };
+
+

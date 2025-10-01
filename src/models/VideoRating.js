@@ -6,8 +6,6 @@ const videoRatingSchema = new mongoose.Schema(
     video: { type: mongoose.Schema.Types.ObjectId, ref: "Video", required: true },
     user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
 
-    // Classic 5-star rating
-    stars: { type: Number, min: 1, max: 5 },
 
     // Vibe scores (0–5 each)
     vibes: {
@@ -16,10 +14,7 @@ const videoRatingSchema = new mongoose.Schema(
       cultural: { type: Number, min: 0, max: 5, default: 0 },
       romantic: { type: Number, min: 0, max: 5, default: 0 },
       party: { type: Number, min: 0, max: 5, default: 0 },
-    },
-
-    // Optional review
-    review: { type: String, trim: true, maxlength: 1000 },
+    }
   },
   { timestamps: true }
 );

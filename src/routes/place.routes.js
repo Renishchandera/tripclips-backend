@@ -18,22 +18,34 @@ const placeValidation = [
   body('address.formatted').trim().isLength({ min: 1 }).withMessage('Formatted address is required')
 ];
 
-const reviewValidation = [
-  body('rating').isInt({ min: 1, max: 5 }).withMessage('Rating must be between 1 and 5'),
-  body('title').optional().trim().isLength({ max: 100 }).withMessage('Title must be less than 100 characters'),
-  body('content').optional().trim().isLength({ max: 2000 }).withMessage('Content must be less than 2000 characters'),
-  body('vibeRatings').optional().isObject().withMessage('Vibe ratings must be an object')
+const vibeRatingValidation = [
+  body('ratings').isObject().withMessage('Ratings must be an object'),
+  body('ratings.serene').optional().isInt({ min: 0, max: 100 }).withMessage('Serene rating must be between 0 and 100'),
+  body('ratings.electrifying').optional().isInt({ min: 0, max: 100 }).withMessage('Electrifying rating must be between 0 and 100'),
+  body('ratings.instaFamous').optional().isInt({ min: 0, max: 100 }).withMessage('InstaFamous rating must be between 0 and 100'),
+  body('ratings.authentic').optional().isInt({ min: 0, max: 100 }).withMessage('Authentic rating must be between 0 and 100'),
+  body('ratings.mindBlowing').optional().isInt({ min: 0, max: 100 }).withMessage('MindBlowing rating must be between 0 and 100'),
+  body('ratings.romantic').optional().isInt({ min: 0, max: 100 }).withMessage('Romantic rating must be between 0 and 100'),
+  body('ratings.adventurous').optional().isInt({ min: 0, max: 100 }).withMessage('Adventurous rating must be between 0 and 100'),
+  body('ratings.cultural').optional().isInt({ min: 0, max: 100 }).withMessage('Cultural rating must be between 0 and 100'),
+  body('ratings.familyFriendly').optional().isInt({ min: 0, max: 100 }).withMessage('FamilyFriendly rating must be between 0 and 100'),
+  body('ratings.luxury').optional().isInt({ min: 0, max: 100 }).withMessage('Luxury rating must be between 0 and 100'),
+  body('comment').optional().trim().isLength({ max: 500 }).withMessage('Comment must be less than 500 characters')
 ];
 
 // Public routes
 router.get('/', [
   query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50'),
-  query('minRating').optional().isFloat({ min: 0, max: 5 }).withMessage('Rating must be between 0 and 5'),
+  query('vibeType').optional().isIn([
+    'serene', 'electrifying', 'instaFamous', 'authentic', 'mindBlowing',
+    'romantic', 'adventurous', 'cultural', 'familyFriendly', 'luxury'
+  ]).withMessage('Invalid vibe type'),
+  query('minVibeScore').optional().isInt({ min: 0, max: 100 }).withMessage('Vibe score must be between 0 and 100'),
   query('maxDistance').optional().isInt({ min: 1 }).withMessage('Max distance must be a positive integer'),
   query('longitude').optional().isFloat({ min: -180, max: 180 }).withMessage('Valid longitude is required'),
   query('latitude').optional().isFloat({ min: -90, max: 90 }).withMessage('Valid latitude is required'),
-  query('sortBy').optional().isIn(['popularityScore', 'averageRating', 'trendingScore', 'createdAt', 'name']).withMessage('Invalid sort field'),
+  query('sortBy').optional().isIn(['popularityScore', 'trendingScore', 'createdAt', 'name']).withMessage('Invalid sort field'),
   query('sortOrder').optional().isIn(['asc', 'desc']).withMessage('Sort order must be asc or desc')
 ], placeController.getAllPlaces);
 
@@ -54,6 +66,16 @@ router.get('/type', [
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
 ], placeController.getPlacesByType);
 
+router.get('/vibe', [
+  query('vibeType').isIn([
+    'serene', 'electrifying', 'instaFamous', 'authentic', 'mindBlowing',
+    'romantic', 'adventurous', 'cultural', 'familyFriendly', 'luxury'
+  ]).withMessage('Invalid vibe type'),
+  query('minScore').optional().isInt({ min: 0, max: 100 }).withMessage('Min score must be between 0 and 100'),
+  query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
+  query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
+], placeController.getPlacesByVibe);
+
 router.get('/trending', [
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
 ], placeController.getTrendingPlaces);
@@ -72,31 +94,38 @@ router.get('/:id', [
 // Protected routes (require authentication)
 router.use(auth);
 
+// Place CRUD operations
 router.post('/', placeValidation, placeController.createPlace);
-
 router.put('/:id', [
   param('id').isMongoId().withMessage('Invalid place ID'),
   ...placeValidation
 ], placeController.updatePlace);
-
 router.delete('/:id', [
   param('id').isMongoId().withMessage('Invalid place ID')
 ], placeController.deletePlace);
 
-router.post('/:id/reviews', [
+// Vibe rating operations
+router.post('/:id/vibe-ratings', [
   param('id').isMongoId().withMessage('Invalid place ID'),
-  ...reviewValidation
-], placeController.addReview);
+  ...vibeRatingValidation
+], placeController.addVibeRating);
 
-router.put('/:id/reviews/:reviewId', [
+router.put('/:id/vibe-ratings', [
   param('id').isMongoId().withMessage('Invalid place ID'),
-  param('reviewId').isMongoId().withMessage('Invalid review ID'),
-  ...reviewValidation
-], placeController.updateReview);
+  ...vibeRatingValidation
+], placeController.updateVibeRating);
 
-router.delete('/:id/reviews/:reviewId', [
-  param('id').isMongoId().withMessage('Invalid place ID'),
-  param('reviewId').isMongoId().withMessage('Invalid review ID')
-], placeController.deleteReview);
+router.delete('/:id/vibe-ratings', [
+  param('id').isMongoId().withMessage('Invalid place ID')
+], placeController.deleteVibeRating);
+
+router.get('/:id/my-vibe-rating', [
+  param('id').isMongoId().withMessage('Invalid place ID')
+], placeController.getUserVibeRating);
+
+// Admin operations
+router.patch('/:id/featured', [
+  param('id').isMongoId().withMessage('Invalid place ID')
+], placeController.toggleFeatured);
 
 module.exports = router;

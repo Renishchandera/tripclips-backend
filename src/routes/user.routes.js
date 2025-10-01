@@ -6,19 +6,41 @@ const {
   getUserProfileById, 
   updateCurrentUserProfile,
   getMyTrail,
-  getUserTrail  // Add this
+  getUserTrail,
+  uploadAvatar,
+  uploadBanner,
+  removeAvatar,
+  removeBanner,
+  getMyUploadedVideos,        // Add this
+  getUserUploadedVideos       // Add this
 } = require("../controllers/user.controller");
+
+const { uploadImages, uploadSingle, handleUploadError } = require("../middlewares/uploadMiddleware");
 
 const router = express.Router();
 
-// Public routes (no auth required) - FIXED: removed auth middleware
-router.get("/trail/:identifier", getUserTrail); // Anyone can view any user's trail
+// Public routes (no auth required)
+router.get("/trail/:identifier", getUserTrail);
+router.get("/:id/uploaded-videos", getUserUploadedVideos); // Public: get any user's videos
 
 // Protected routes (auth required)
 router.use(auth);
+
+// Profile routes
 router.get("/profile", getCurrentUserProfile);
 router.get("/my-trail", getMyTrail);
 router.get("/:id/profile", getUserProfileById);
-router.put("/profile", updateCurrentUserProfile);
+
+// Video routes
+router.get("/uploaded-videos/my-videos", getMyUploadedVideos); // Current user's videos
+
+// Update profile with image upload support
+router.put("/profile", uploadImages, handleUploadError, updateCurrentUserProfile);
+
+// Dedicated image upload routes
+router.post("/upload-avatar", uploadSingle('avatar'), handleUploadError, uploadAvatar);
+router.post("/upload-banner", uploadSingle('banner'), handleUploadError, uploadBanner);
+router.delete("/avatar", removeAvatar);
+router.delete("/banner", removeBanner);
 
 module.exports = router;

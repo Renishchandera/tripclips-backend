@@ -1,4 +1,5 @@
 const Place = require("../models/Place");
+const VibeRating = require("../models/VibeRating");
 const { validationResult } = require('express-validator');
 const mongoose = require('mongoose');
 
@@ -10,7 +11,8 @@ exports.getAllPlaces = async (req, res) => {
       limit = 20,
       type,
       category,
-      minRating,
+      vibeType,
+      minVibeScore,
       maxDistance,
       longitude,
       latitude,
@@ -32,9 +34,10 @@ exports.getAllPlaces = async (req, res) => {
       query.categories = category;
     }
 
-    // Filter by minimum rating
-    if (minRating) {
-      query.averageRating = { $gte: parseFloat(minRating) };
+    // Filter by vibe type and minimum score
+    if (vibeType && minVibeScore) {
+      const vibeField = `vibeRatings.${vibeType}.average`;
+      query[vibeField] = { $gte: parseInt(minVibeScore) };
     }
 
     // Text search
@@ -63,10 +66,12 @@ exports.getAllPlaces = async (req, res) => {
           }
         }
       })
-      .populate('reviews.user', 'name profilePicture')
-      .sort(sortOptions)
-      .skip(skip)
-      .limit(parseInt(limit));
+        .populate('contributedBy', 'name profilePicture')
+        .populate('nearbyPlaces', 'name type mainImage coordinates')
+        .populate('similarPlaces', 'name type mainImage coordinates')
+        .sort(sortOptions)
+        .skip(skip)
+        .limit(parseInt(limit));
 
       total = await Place.countDocuments({
         ...query,
@@ -82,7 +87,9 @@ exports.getAllPlaces = async (req, res) => {
       });
     } else {
       places = await Place.find(query)
-        .populate('reviews.user', 'name profilePicture')
+        .populate('contributedBy', 'name profilePicture')
+        .populate('nearbyPlaces', 'name type mainImage coordinates')
+        .populate('similarPlaces', 'name type mainImage coordinates')
         .sort(sortOptions)
         .skip(skip)
         .limit(parseInt(limit));
@@ -108,16 +115,17 @@ exports.getAllPlaces = async (req, res) => {
 exports.getPlaceById = async (req, res) => {
   try {
     const place = await Place.findById(req.params.id)
-      .populate('reviews.user', 'name profilePicture')
-      .populate('nearbyPlaces', 'name type mainImage averageRating coordinates')
-      .populate('similarPlaces', 'name type mainImage averageRating coordinates')
-      .populate('contributedBy', 'name profilePicture');
+      .populate('contributedBy', 'name profilePicture')
+      .populate('nearbyPlaces', 'name type mainImage coordinates vibeRatings')
+      .populate('similarPlaces', 'name type mainImage coordinates vibeRatings')
+      .populate('videos', 'title videoUrl thumbnailUrl duration avgRating')
+      .populate('itineraries', 'title coverImage startDate endDate');
 
     if (!place) {
       return res.status(404).json({ message: 'Place not found' });
     }
 
-    // Increment view count (for popularity)
+    // Increment popularity score for views
     place.popularityScore += 1;
     await place.save();
 
@@ -144,7 +152,7 @@ exports.createPlace = async (req, res) => {
 
     const place = new Place(placeData);
     const savedPlace = await place.save();
-    
+
     await savedPlace.populate('contributedBy', 'name profilePicture');
 
     res.status(201).json(savedPlace);
@@ -183,9 +191,8 @@ exports.updatePlace = async (req, res) => {
 
     place.lastVerified = new Date();
     const updatedPlace = await place.save();
-    
+
     await updatedPlace.populate('contributedBy', 'name profilePicture');
-    await updatedPlace.populate('reviews.user', 'name profilePicture');
 
     res.json(updatedPlace);
   } catch (error) {
@@ -213,106 +220,196 @@ exports.deletePlace = async (req, res) => {
   }
 };
 
-// Add review to place
-exports.addReview = async (req, res) => {
+// Add vibe rating to place
+exports.addVibeRating = async (req, res) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const place = await Place.findById(req.params.id);
+    const { ratings, comment } = req.body;
+    const placeId = req.params.id;
+    const userId = req.userId;
+
+    // Check if user already rated this place
+    const existingRating = await VibeRating.findOne({
+      user: userId,
+      place: placeId
+    });
+
+    if (existingRating) {
+      return res.status(400).json({ message: 'You have already rated this place' });
+    }
+
+    // Create new vibe rating
+    const vibeRating = new VibeRating({
+      user: userId,
+      place: placeId,
+      ratings,
+      comment
+    });
+
+    await vibeRating.save();
+
+    // Update place's aggregated vibe ratings
+    const place = await Place.findById(placeId);
     if (!place) {
       return res.status(404).json({ message: 'Place not found' });
     }
 
-    // Check if user already reviewed this place
-    const existingReview = place.reviews.find(
-      review => review.user.toString() === req.userId
-    );
-
-    if (existingReview) {
-      return res.status(400).json({ message: 'You have already reviewed this place' });
-    }
-
-    const newReview = {
-      user: req.userId,
-      ...req.body,
-      isVerified: req.body.isVerified || false
-    };
-
-    place.reviews.push(newReview);
-    await place.save();
-
-    await place.populate('reviews.user', 'name profilePicture');
-
-    res.status(201).json(place);
-  } catch (error) {
-    console.error('Error adding review:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
-};
-
-// Update review
-exports.updateReview = async (req, res) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-
-    const place = await Place.findById(req.params.id);
-    if (!place) {
-      return res.status(404).json({ message: 'Place not found' });
-    }
-
-    const reviewIndex = place.reviews.findIndex(
-      review => review._id.toString() === req.params.reviewId && review.user.toString() === req.userId
-    );
-
-    if (reviewIndex === -1) {
-      return res.status(404).json({ message: 'Review not found or access denied' });
-    }
-
-    // Update review fields
-    Object.keys(req.body).forEach(key => {
-      if (req.body[key] !== undefined) {
-        place.reviews[reviewIndex][key] = req.body[key];
+    // Update each vibe type with the new rating
+    Object.keys(ratings).forEach(vibeType => {
+      if (place.vibeRatings[vibeType] && ratings[vibeType] > 0) {
+        place.vibeRatings[vibeType].total += ratings[vibeType];
+        place.vibeRatings[vibeType].count += 1;
       }
     });
 
+    // Recalculate averages
+    place.updateVibeAverages();
     await place.save();
-    await place.populate('reviews.user', 'name profilePicture');
 
-    res.json(place);
+    await vibeRating.populate('user', 'name profilePicture');
+
+    res.status(201).json({
+      message: 'Vibe rating added successfully',
+      vibeRating,
+      placeVibeRatings: place.vibeRatings
+    });
   } catch (error) {
-    console.error('Error updating review:', error);
+    console.error('Error adding vibe rating:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
 
-// Delete review
-exports.deleteReview = async (req, res) => {
+// Update vibe rating
+exports.updateVibeRating = async (req, res) => {
   try {
-    const place = await Place.findById(req.params.id);
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+
+    const { ratings, comment } = req.body;
+    const placeId = req.params.id;
+    const userId = req.userId;
+
+    // Find existing rating
+    const vibeRating = await VibeRating.findOne({
+      user: userId,
+      place: placeId
+    });
+
+    if (!vibeRating) {
+      return res.status(404).json({ message: 'Vibe rating not found' });
+    }
+
+    const place = await Place.findById(placeId);
     if (!place) {
       return res.status(404).json({ message: 'Place not found' });
     }
 
-    const reviewIndex = place.reviews.findIndex(
-      review => review._id.toString() === req.params.reviewId && review.user.toString() === req.userId
-    );
+    // Remove old ratings from place totals
+    Object.keys(vibeRating.ratings).forEach(vibeType => {
+      if (place.vibeRatings[vibeType] && vibeRating.ratings[vibeType] > 0) {
+        place.vibeRatings[vibeType].total -= vibeRating.ratings[vibeType];
+        place.vibeRatings[vibeType].count -= 1;
+      }
+    });
 
-    if (reviewIndex === -1) {
-      return res.status(404).json({ message: 'Review not found or access denied' });
-    }
+    // Update vibe rating
+    vibeRating.ratings = ratings;
+    if (comment !== undefined) vibeRating.comment = comment;
+    await vibeRating.save();
 
-    place.reviews.splice(reviewIndex, 1);
+    // Add new ratings to place totals
+    Object.keys(ratings).forEach(vibeType => {
+      if (place.vibeRatings[vibeType] && ratings[vibeType] > 0) {
+        place.vibeRatings[vibeType].total += ratings[vibeType];
+        place.vibeRatings[vibeType].count += 1;
+      }
+    });
+
+    // Recalculate averages
+    place.updateVibeAverages();
     await place.save();
 
-    res.json({ message: 'Review deleted successfully' });
+    await vibeRating.populate('user', 'name profilePicture');
+
+    res.json({
+      message: 'Vibe rating updated successfully',
+      vibeRating,
+      placeVibeRatings: place.vibeRatings
+    });
   } catch (error) {
-    console.error('Error deleting review:', error);
+    console.error('Error updating vibe rating:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// Delete vibe rating
+exports.deleteVibeRating = async (req, res) => {
+  try {
+    const placeId = req.params.id;
+    const userId = req.userId;
+
+    // Find and delete vibe rating
+    const vibeRating = await VibeRating.findOneAndDelete({
+      user: userId,
+      place: placeId
+    });
+
+    if (!vibeRating) {
+      return res.status(404).json({ message: 'Vibe rating not found' });
+    }
+
+    // Update place's aggregated vibe ratings
+    const place = await Place.findById(placeId);
+    if (!place) {
+      return res.status(404).json({ message: 'Place not found' });
+    }
+
+    // Remove ratings from place totals
+    Object.keys(vibeRating.ratings).forEach(vibeType => {
+      if (place.vibeRatings[vibeType] && vibeRating.ratings[vibeType] > 0) {
+        place.vibeRatings[vibeType].total -= vibeRating.ratings[vibeType];
+        place.vibeRatings[vibeType].count -= 1;
+      }
+    });
+
+    // Recalculate averages
+    place.updateVibeAverages();
+    await place.save();
+
+    res.json({
+      message: 'Vibe rating deleted successfully',
+      placeVibeRatings: place.vibeRatings
+    });
+  } catch (error) {
+    console.error('Error deleting vibe rating:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// Get user's vibe rating for a place
+exports.getUserVibeRating = async (req, res) => {
+  try {
+    const placeId = req.params.id;
+    const userId = req.userId;
+
+    const vibeRating = await VibeRating.findOne({
+      user: userId,
+      place: placeId
+    }).populate('user', 'name profilePicture');
+
+    if (!vibeRating) {
+      return res.status(404).json({ message: 'No vibe rating found for this place' });
+    }
+
+    res.json(vibeRating);
+  } catch (error) {
+    console.error('Error fetching user vibe rating:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
@@ -328,16 +425,16 @@ exports.searchPlaces = async (req, res) => {
     }
 
     const places = await Place.find(
-      { 
+      {
         $text: { $search: query },
         status: 'active'
       },
       { score: { $meta: 'textScore' } }
     )
-    .sort({ score: { $meta: 'textScore' } })
-    .skip(skip)
-    .limit(parseInt(limit))
-    .populate('reviews.user', 'name profilePicture');
+      .sort({ score: { $meta: 'textScore' } })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .populate('contributedBy', 'name profilePicture');
 
     const total = await Place.countDocuments({
       $text: { $search: query },
@@ -371,10 +468,10 @@ exports.getPlacesByType = async (req, res) => {
       type: type,
       status: 'active'
     })
-    .sort({ popularityScore: -1 })
-    .skip(skip)
-    .limit(parseInt(limit))
-    .populate('reviews.user', 'name profilePicture');
+      .sort({ popularityScore: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .populate('contributedBy', 'name profilePicture');
 
     const total = await Place.countDocuments({
       type: type,
@@ -402,7 +499,7 @@ exports.getTrendingPlaces = async (req, res) => {
     const places = await Place.find({ status: 'active' })
       .sort({ trendingScore: -1, popularityScore: -1 })
       .limit(parseInt(limit))
-      .populate('reviews.user', 'name profilePicture');
+      .populate('contributedBy', 'name profilePicture');
 
     res.json(places);
   } catch (error) {
@@ -432,12 +529,74 @@ exports.getNearbyPlaces = async (req, res) => {
         }
       }
     })
-    .limit(parseInt(limit))
-    .populate('reviews.user', 'name profilePicture');
+      .limit(parseInt(limit))
+      .populate('contributedBy', 'name profilePicture');
 
     res.json(places);
   } catch (error) {
     console.error('Error fetching nearby places:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// Get places by vibe type
+exports.getPlacesByVibe = async (req, res) => {
+  try {
+    const { vibeType, minScore = 70, page = 1, limit = 20 } = req.query;
+    const skip = (page - 1) * limit;
+
+    if (!vibeType) {
+      return res.status(400).json({ message: 'Vibe type is required' });
+    }
+
+    const vibeField = `vibeRatings.${vibeType}.average`;
+
+    const places = await Place.find({
+      [vibeField]: { $gte: parseInt(minScore) },
+      status: 'active'
+    })
+      .sort({ [vibeField]: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .populate('contributedBy', 'name profilePicture');
+
+    const total = await Place.countDocuments({
+      [vibeField]: { $gte: parseInt(minScore) },
+      status: 'active'
+    });
+
+    res.json({
+      places,
+      totalPages: Math.ceil(total / limit),
+      currentPage: parseInt(page),
+      total,
+      vibeType,
+      minScore
+    });
+  } catch (error) {
+    console.error('Error fetching places by vibe:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// Toggle place as featured (admin only)
+exports.toggleFeatured = async (req, res) => {
+  try {
+    const place = await Place.findById(req.params.id);
+
+    if (!place) {
+      return res.status(404).json({ message: 'Place not found' });
+    }
+
+    place.featured = !place.featured;
+    await place.save();
+
+    res.json({
+      message: `Place ${place.featured ? 'featured' : 'unfeatured'} successfully`,
+      featured: place.featured
+    });
+  } catch (error) {
+    console.error('Error toggling featured status:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };

@@ -1,5 +1,5 @@
 const Comment = require("../models/Comment");
-
+const Video = require("../models/Video");
 // Get comments by video with pagination
 exports.getAllCommentsByVideoId = async (req, res, next) => {
   try {
@@ -20,10 +20,9 @@ exports.getAllCommentsByVideoId = async (req, res, next) => {
 
     const hasNextPage = comments.length > limit;
     const items = hasNextPage ? comments.slice(0, -1) : comments;
-
     res.json({
       items,
-      nextCursor: hasNextPage ? items[items.length - 1]._id : null,
+      nextCursor: hasNextPage ? items[items.length - 1]._id : null,  
     });
   } catch (e) {
     next(e);
@@ -45,9 +44,10 @@ exports.create = async (req, res, next) => {
       postedBy: req.user.id, // from JWT
     });
 
+    await Video.findByIdAndUpdate(videoId, { $inc: { commentsCount: 1 } });
     // repopulate with user data so frontend doesn't need another fetch
     await doc.populate("postedBy", "username avatarUrl");
-
+    
     res.status(201).json(doc);
   } catch (e) {
     next(e);
@@ -65,6 +65,7 @@ exports.remove = async (req, res, next) => {
     }
 
     await c.deleteOne();
+    await Video.findByIdAndUpdate(c.postedOn, { $inc: { commentsCount: -1 } });
     res.json({ message: "Deleted" });
   } catch (e) {
     next(e);

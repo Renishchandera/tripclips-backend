@@ -1,3 +1,4 @@
+// models/User.js
 const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 
@@ -7,7 +8,10 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true },
     password: { type: String, required: true },
     avatarUrl: { type: String },
-    channelDescription: { type: String, default: "" }, // Add channel description
+    avatarPublicId: { type: String }, // Cloudinary public_id for avatar
+    bannerUrl: { type: String },
+    bannerPublicId: { type: String }, // Cloudinary public_id for banner
+    channelDescription: { type: String, default: "" },
     role: { type: String, enum: ["user", "admin"], default: "user" },
     // Cached counts for performance
     subscribersCount: { type: Number, default: 0 },

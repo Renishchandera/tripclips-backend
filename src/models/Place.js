@@ -5,8 +5,12 @@ const { Schema } = mongoose;
 const coordinatesSchema = new Schema({
   latitude: { type: Number, required: true },
   longitude: { type: Number, required: true },
-  plusCode: { type: String }, // Google Plus Code for easy sharing
-  accuracy: { type: String, enum: ['approximate', 'geometric_center', 'rooftop', 'range_interpolated'] }
+  plusCode: { type: String },
+  accuracy: { 
+    type: String, 
+    enum: ['approximate', 'geometric_center', 'rooftop', 'range_interpolated'],
+    default: 'approximate'
+  }
 });
 
 // Sub-schema for address components
@@ -22,7 +26,7 @@ const addressComponentSchema = new Schema({
   },
   name: { type: String, required: true },
   shortName: { type: String },
-  code: { type: String } // ISO codes for countries, states, etc.
+  code: { type: String }
 });
 
 // Sub-schema for opening hours
@@ -32,14 +36,14 @@ const openingHoursSchema = new Schema({
     enum: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
     required: true 
   },
-  open: { type: String, required: true }, // Format: "09:00"
+  open: { type: String, required: true },
   close: { type: String, required: true },
   type: { 
     type: String, 
     enum: ['standard', 'special', 'closed'],
     default: 'standard' 
   },
-  description: { type: String } // For special hours like "Holiday hours"
+  description: { type: String }
 });
 
 // Sub-schema for pricing information
@@ -57,7 +61,7 @@ const pricingSchema = new Schema({
     student: { type: Number },
     family: { type: Number }
   },
-  description: { type: String } // "Entrance fee", "Tour cost", etc.
+  description: { type: String }
 });
 
 // Sub-schema for contact information
@@ -76,36 +80,59 @@ const contactSchema = new Schema({
   }
 });
 
-// Sub-schema for vibe-based ratings (your unique feature)
+// Sub-schema for vibe-based ratings (aggregated from user votes)
 const vibeRatingSchema = new Schema({
-  serene: { type: Number, min: 0, max: 100, default: 0 },
-  electrifying: { type: Number, min: 0, max: 100, default: 0 },
-  instaFamous: { type: Number, min: 0, max: 100, default: 0 },
-  authentic: { type: Number, min: 0, max: 100, default: 0 },
-  mindBlowing: { type: Number, min: 0, max: 100, default: 0 },
-  romantic: { type: Number, min: 0, max: 100, default: 0 },
-  adventurous: { type: Number, min: 0, max: 100, default: 0 },
-  cultural: { type: Number, min: 0, max: 100, default: 0 },
-  familyFriendly: { type: Number, min: 0, max: 100, default: 0 },
-  luxury: { type: Number, min: 0, max: 100, default: 0 }
-});
-
-// Sub-schema for user reviews
-const reviewSchema = new Schema({
-  user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  rating: { type: Number, min: 1, max: 5, required: true },
-  vibeRatings: { type: vibeRatingSchema },
-  title: { type: String, maxlength: 100 },
-  content: { type: String, maxlength: 2000 },
-  visitDate: { type: Date },
-  travelGroup: { 
-    type: String, 
-    enum: ['solo', 'couple', 'family', 'friends', 'business'] 
+  serene: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
   },
-  photos: [{ type: String }], // URLs to review photos
-  helpfulVotes: { type: Number, default: 0 },
-  isVerified: { type: Boolean, default: false } // Verified stay/visit
-}, { timestamps: true });
+  electrifying: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  instaFamous: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  authentic: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  mindBlowing: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  romantic: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  adventurous: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  cultural: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  familyFriendly: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  luxury: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  }
+});
 
 // Sub-schema for booking information
 const bookingOptionSchema = new Schema({
@@ -119,11 +146,11 @@ const bookingOptionSchema = new Schema({
   price: { 
     amount: { type: Number },
     currency: { type: String, default: 'USD' },
-    originalAmount: { type: Number } // For showing discounts
+    originalAmount: { type: Number }
   },
   rating: { type: Number, min: 0, max: 5 },
   reviewCount: { type: Number },
-  duration: { type: String }, // "2 hours", "Full day"
+  duration: { type: String },
   cancellationPolicy: { 
     type: String, 
     enum: ['free', 'strict', 'moderate', 'flexible'] 
@@ -143,18 +170,18 @@ const amenitySchema = new Schema({
   },
   name: { type: String, required: true },
   available: { type: Boolean, default: true },
-  details: { type: String } // Additional information
+  details: { type: String }
 });
 
 // Sub-schema for best times to visit
 const bestTimeSchema = new Schema({
-  period: { type: String, required: true }, // "January-March", "Weekends", "Morning"
+  period: { type: String, required: true },
   description: { type: String },
   crowdLevel: { 
     type: String, 
     enum: ['very_low', 'low', 'moderate', 'high', 'very_high'] 
   },
-  weather: { type: String } // "Pleasant", "Hot", "Rainy"
+  weather: { type: String }
 });
 
 // Main Place Schema
@@ -171,7 +198,7 @@ const placeSchema = new Schema({
       'entertainment', 'sports', 'natural', 'educational', 'spiritual'
     ]
   },
-  categories: [{ type: String, index: true }], // More specific categorization
+  categories: [{ type: String, index: true }],
   
   // Location Details
   coordinates: { type: coordinatesSchema, required: true },
@@ -180,15 +207,15 @@ const placeSchema = new Schema({
     components: [addressComponentSchema]
   },
   timezone: { type: String },
-  area: { type: String }, // Neighborhood/district
-  elevation: { type: Number }, // In meters
+  area: { type: String },
+  elevation: { type: Number },
   
   // Descriptive Information
   description: { type: String, maxlength: 5000 },
   shortDescription: { type: String, maxlength: 500 },
   history: { type: String, maxlength: 3000 },
   significance: { type: String, maxlength: 1000 },
-  facts: [{ type: String }], // Interesting facts
+  facts: [{ type: String }],
   
   // Media
   mainImage: { type: String, required: true },
@@ -208,11 +235,11 @@ const placeSchema = new Schema({
   bestTimesToVisit: [bestTimeSchema],
   pricing: { type: pricingSchema },
   duration: { 
-    suggested: { type: String }, // "2-3 hours"
-    min: { type: Number }, // in minutes
-    max: { type: Number }  // in minutes
+    suggested: { type: String },
+    min: { type: Number },
+    max: { type: Number }
   },
-  capacity: { type: Number }, // Maximum visitors
+  capacity: { type: Number },
   
   // Contact & Booking
   contact: { type: contactSchema },
@@ -228,11 +255,22 @@ const placeSchema = new Schema({
     details: { type: String }
   },
   
-  // Ratings & Reviews
-  averageRating: { type: Number, min: 0, max: 5, default: 0 },
-  reviewCount: { type: Number, default: 0 },
-  vibeRatings: { type: vibeRatingSchema, default: () => ({}) },
-  reviews: [reviewSchema],
+  // Vibe Ratings (Aggregated from user votes)
+  vibeRatings: { 
+    type: vibeRatingSchema, 
+    default: () => ({
+      serene: { total: 0, count: 0, average: 0 },
+      electrifying: { total: 0, count: 0, average: 0 },
+      instaFamous: { total: 0, count: 0, average: 0 },
+      authentic: { total: 0, count: 0, average: 0 },
+      mindBlowing: { total: 0, count: 0, average: 0 },
+      romantic: { total: 0, count: 0, average: 0 },
+      adventurous: { total: 0, count: 0, average: 0 },
+      cultural: { total: 0, count: 0, average: 0 },
+      familyFriendly: { total: 0, count: 0, average: 0 },
+      luxury: { total: 0, count: 0, average: 0 }
+    })
+  },
   
   // Social Proof
   popularityScore: { type: Number, default: 0 },
@@ -273,8 +311,8 @@ const placeSchema = new Schema({
 
 // Indexes for optimal querying
 placeSchema.index({ 'coordinates.latitude': 1, 'coordinates.longitude': 1 });
-placeSchema.index({ type: 1, averageRating: -1 });
-placeSchema.index({ 'address.components.name': 1 });
+placeSchema.index({ type: 1, popularityScore: -1 });
+placeSchema.index({ 'address.formatted': 'text' });
 placeSchema.index({ popularityScore: -1 });
 placeSchema.index({ trendingScore: -1 });
 
@@ -288,57 +326,7 @@ placeSchema.virtual('location').get(function() {
 
 placeSchema.index({ location: '2dsphere' });
 
-// Pre-save middleware to update derived fields
-placeSchema.pre('save', function(next) {
-  // Calculate average rating from reviews
-  if (this.reviews && this.reviews.length > 0) {
-    const total = this.reviews.reduce((sum, review) => sum + review.rating, 0);
-    this.averageRating = parseFloat((total / this.reviews.length).toFixed(1));
-    this.reviewCount = this.reviews.length;
-  }
-  
-  // Update popularity score based on various factors
-  this.popularityScore = this.calculatePopularity();
-  
-  next();
-});
-
-// Method to calculate popularity score
-placeSchema.methods.calculatePopularity = function() {
-  const reviewWeight = this.reviewCount * 0.4;
-  const ratingWeight = this.averageRating * 20;
-  const videoWeight = this.videos ? this.videos.length * 5 : 0;
-  const itineraryWeight = this.itineraries ? this.itineraries.length * 3 : 0;
-  
-  return reviewWeight + ratingWeight + videoWeight + itineraryWeight;
-};
-
-// Static method for nearby places search
-placeSchema.statics.findNearby = function(longitude, latitude, maxDistance = 5000) {
-  return this.find({
-    location: {
-      $near: {
-        $geometry: {
-          type: 'Point',
-          coordinates: [longitude, latitude]
-        },
-        $maxDistance: maxDistance
-      }
-    }
-  });
-};
-
-
-// Add text index for search
-placeSchema.index({
-  name: 'text',
-  description: 'text',
-  'address.formatted': 'text',
-  categories: 'text',
-  tags: 'text'
-});
-
-// You can also set weights for different fields
+// Text search index
 placeSchema.index({
   name: 'text',
   description: 'text',
@@ -355,5 +343,90 @@ placeSchema.index({
   },
   name: 'text_search_index'
 });
+
+// Pre-save middleware to update derived fields
+placeSchema.pre('save', function(next) {
+  // Update popularity score
+  this.popularityScore = this.calculatePopularity();
+  
+  // Update vibe rating averages
+  this.updateVibeAverages();
+  
+  next();
+});
+
+// Method to calculate popularity score
+placeSchema.methods.calculatePopularity = function() {
+  const baseScore = 100;
+  const vibeWeight = Object.values(this.vibeRatings.toObject()).reduce((sum, vibe) => {
+    return sum + (vibe.average || 0);
+  }, 0) / 10; // Average of all vibe ratings
+  
+  const mediaWeight = (this.images?.length || 0) * 2;
+  const videoWeight = (this.videos?.length || 0) * 5;
+  
+  return baseScore + vibeWeight + mediaWeight + videoWeight;
+};
+
+// Method to update vibe rating averages
+placeSchema.methods.updateVibeAverages = function() {
+  const vibeTypes = ['serene', 'electrifying', 'instaFamous', 'authentic', 'mindBlowing', 
+                     'romantic', 'adventurous', 'cultural', 'familyFriendly', 'luxury'];
+  
+  vibeTypes.forEach(vibe => {
+    if (this.vibeRatings[vibe].count > 0) {
+      this.vibeRatings[vibe].average = Math.round(
+        this.vibeRatings[vibe].total / this.vibeRatings[vibe].count
+      );
+    }
+  });
+};
+
+// Method to add a vibe rating
+placeSchema.methods.addVibeRating = function(vibeType, rating, userId) {
+  if (!this.vibeRatings) {
+    this.vibeRatings = {};
+  }
+  
+  if (!this.vibeRatings[vibeType]) {
+    this.vibeRatings[vibeType] = { total: 0, count: 0, average: 0 };
+  }
+  
+  this.vibeRatings[vibeType].total += rating;
+  this.vibeRatings[vibeType].count += 1;
+  this.vibeRatings[vibeType].average = Math.round(
+    this.vibeRatings[vibeType].total / this.vibeRatings[vibeType].count
+  );
+  
+  return this.save();
+};
+
+// Static method for nearby places search
+placeSchema.statics.findNearby = function(longitude, latitude, maxDistance = 5000) {
+  return this.find({
+    location: {
+      $near: {
+        $geometry: {
+          type: 'Point',
+          coordinates: [longitude, latitude]
+        },
+        $maxDistance: maxDistance
+      }
+    },
+    status: 'active'
+  });
+};
+
+// Static method to get places by vibe
+placeSchema.statics.findByVibe = function(vibeType, minScore = 70, limit = 20) {
+  const vibeField = `vibeRatings.${vibeType}.average`;
+  
+  return this.find({
+    [vibeField]: { $gte: minScore },
+    status: 'active'
+  })
+  .sort({ [vibeField]: -1 })
+  .limit(limit);
+};
 
 module.exports = mongoose.model('Place', placeSchema);

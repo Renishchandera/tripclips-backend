@@ -5,21 +5,33 @@ const VideoViewSchema = new mongoose.Schema(
   {
     user: { 
       type: mongoose.Schema.Types.ObjectId, 
-      ref: "User" 
-    }, // Optional - can be null for anonymous views
+      ref: "User",
+      default: null
+    },
     video: { 
       type: mongoose.Schema.Types.ObjectId, 
       ref: "Video", 
       required: true 
     },
-    ipAddress: { type: String }, // To prevent spam from same IP
+    ipAddress: { type: String, required: true },
+    userAgent: { type: String },
+    sessionId: { type: String }, // Browser session
+    watchDuration: { type: Number, default: 0 }, // Seconds watched
+    completed: { type: Boolean, default: false }, // Watched significant portion
+    isValidView: { type: Boolean, default: true }, // Mark suspicious views
+    country: { type: String }, // Geographic data for analytics
+    deviceType: { type: String }, // mobile, desktop, tablet
   },
   { timestamps: true }
 );
 
-// Prevent duplicate views from same user/IP within a short time
-VideoViewSchema.index({ video: 1, user: 1 }, { unique: true, sparse: true });
-VideoViewSchema.index({ video: 1, ipAddress: 1 }, { unique: true, sparse: true });
-VideoViewSchema.index({ createdAt: 1 }, { expireAfterSeconds: 86400 }); // Auto-delete after 24h for accurate daily counts
+// Index for frequent queries
+VideoViewSchema.index({ video: 1, createdAt: -1 });
+VideoViewSchema.index({ user: 1, video: 1 });
+VideoViewSchema.index({ ipAddress: 1, video: 1 });
+VideoViewSchema.index({ sessionId: 1, video: 1 });
+
+// TTL for raw data (keep 30 days for analytics)
+VideoViewSchema.index({ createdAt: 1 }, { expireAfterSeconds: 2592000 });
 
 module.exports = mongoose.model("VideoView", VideoViewSchema);

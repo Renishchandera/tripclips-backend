@@ -26,19 +26,6 @@ const VideoSchema = new mongoose.Schema(
     viewsCount: {type: Number, default: 0},
     commentsCount: { type: Number, default: 0 },
     
-
-    // Average 5-star rating
-    avgRating: { type: Number, default: 0 },
-    totalRatings: { type: Number, default: 0 },
-
-    // Vibe averages (calculated from VideoRating)
-    avgVibes: {
-      relaxing: { type: Number, default: 0 },
-      adventurous: { type: Number, default: 0 },
-      cultural: { type: Number, default: 0 },
-      romantic: { type: Number, default: 0 },
-      party: { type: Number, default: 0 },
-    },
   }
 ,
   { timestamps: true }

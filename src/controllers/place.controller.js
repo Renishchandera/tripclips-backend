@@ -119,7 +119,8 @@ exports.getPlaceById = async (req, res) => {
       .populate('nearbyPlaces', 'name type mainImage coordinates vibeRatings')
       .populate('similarPlaces', 'name type mainImage coordinates vibeRatings')
       .populate('videos', 'title videoUrl thumbnailUrl duration avgRating')
-      .populate('itineraries', 'title coverImage startDate endDate');
+      .populate('itineraries', 'title coverImage startDate endDate')
+      
 
     if (!place) {
       return res.status(404).json({ message: 'Place not found' });
@@ -598,5 +599,115 @@ exports.toggleFeatured = async (req, res) => {
   } catch (error) {
     console.error('Error toggling featured status:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+
+//get comments of place by pagination
+// controllers/place.controller.js - Add these methods
+
+// Get paginated comments for a place
+exports.getPlaceComments = async (req, res) => {
+  try {
+    const placeId = req.params.id;
+    const { page = 1, limit = 20 } = req.query;
+    const skip = (page - 1) * limit;
+
+    if (!mongoose.Types.ObjectId.isValid(placeId)) {
+      return res.status(400).json({ message: 'Invalid place ID' });
+    }
+
+    const place = await Place.findById(placeId);
+    if (!place) {
+      return res.status(404).json({ message: 'Place not found' });
+    }
+
+    // Get vibe ratings with comments (where comment exists and is not empty)
+    const comments = await VibeRating.find({
+      place: placeId,
+      comment: { $exists: true, $ne: "" }
+    })
+    .populate('user', 'username avatarUrl')
+    .select('user ratings comment createdAt')
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(parseInt(limit))
+    .lean();
+
+    // Get total count for pagination
+    const totalComments = await VibeRating.countDocuments({
+      place: placeId,
+      comment: { $exists: true, $ne: "" }
+    });
+
+    // Calculate average ratings for each comment
+    const commentsWithAvg = comments.map(comment => ({
+      ...comment,
+      averageRating: Object.values(comment.ratings).reduce((sum, rating) => sum + rating, 0) / Object.values(comment.ratings).length
+    }));
+
+    res.json({
+      comments: commentsWithAvg,
+      pagination: {
+        currentPage: parseInt(page),
+        totalPages: Math.ceil(totalComments / limit),
+        totalComments,
+        hasNext: (page * limit) < totalComments,
+        hasPrev: page > 1
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching place comments:', error);
+    res.status(500).json({ message: 'Server error while fetching comments' });
+  }
+};
+
+// Get vibe ratings summary for a place (without comments)
+exports.getPlaceVibeRatings = async (req, res) => {
+  try {
+    const placeId = req.params.id;
+    const { page = 1, limit = 20 } = req.query;
+    const skip = (page - 1) * limit;
+
+    if (!mongoose.Types.ObjectId.isValid(placeId)) {
+      return res.status(400).json({ message: 'Invalid place ID' });
+    }
+
+    const place = await Place.findById(placeId);
+    if (!place) {
+      return res.status(404).json({ message: 'Place not found' });
+    }
+
+    // Get all vibe ratings (including those without comments)
+    const vibeRatings = await VibeRating.find({ place: placeId })
+      .populate('user', 'username avatarUrl')
+      .select('user ratings comment createdAt')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit))
+      .lean();
+
+    // Get total count for pagination
+    const totalRatings = await VibeRating.countDocuments({ place: placeId });
+
+    // Calculate average ratings for each rating
+    const ratingsWithAvg = vibeRatings.map(rating => ({
+      ...rating,
+      averageRating: Object.values(rating.ratings).reduce((sum, rating) => sum + rating, 0) / Object.values(rating.ratings).length
+    }));
+
+    res.json({
+      ratings: ratingsWithAvg,
+      pagination: {
+        currentPage: parseInt(page),
+        totalPages: Math.ceil(totalRatings / limit),
+        totalRatings,
+        hasNext: (page * limit) < totalRatings,
+        hasPrev: page > 1
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching place vibe ratings:', error);
+    res.status(500).json({ message: 'Server error while fetching vibe ratings' });
   }
 };

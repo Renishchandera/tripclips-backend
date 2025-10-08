@@ -272,11 +272,17 @@ exports.getUserTrail = async (req, res, next) => {
     
     // Get subscription status if user is authenticated
     let isSubscribed = false;
+    console.log("Request.user", req.user);
+    //user will be undefined if this is public route, and it is pblic route.
     if (req.user) {
       isSubscribed = await Subscription.findOne({
         subscriber: req.user.id,
         creator: user._id
       });
+      
+    }else{
+      //user is not signed in and send that to frontend.
+   
     }
     
     // Get subscribers count
@@ -284,6 +290,7 @@ exports.getUserTrail = async (req, res, next) => {
     
     const trailData = {
       ...user.toObject(),
+      isSignedIn: !!req.user,
       isSubscribed: !!isSubscribed,
       //subscribersCount,
       // You can add videos, stats, etc. here

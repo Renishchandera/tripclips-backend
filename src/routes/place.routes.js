@@ -128,4 +128,19 @@ router.patch('/:id/featured', [
   param('id').isMongoId().withMessage('Invalid place ID')
 ], placeController.toggleFeatured);
 
+
+// Comments and ratings routes
+router.get('/:id/comments', [
+  param('id').isMongoId().withMessage('Invalid place ID'),
+  query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
+  query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
+], placeController.getPlaceComments);
+
+router.get('/:id/vibe-ratings', [
+  param('id').isMongoId().withMessage('Invalid place ID'),
+  query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
+  query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
+], placeController.getPlaceVibeRatings);
+
+
 module.exports = router;

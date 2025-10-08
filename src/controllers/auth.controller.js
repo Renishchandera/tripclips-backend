@@ -9,6 +9,7 @@ exports.register = async (req, res) => {
     res.json({ token });
   } catch (err) {
     console.log(req.body);
+    console.log(err);
     res.status(400).json({ error: err.message });
   }
 };

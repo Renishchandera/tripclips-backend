@@ -387,3 +387,158 @@ exports.getUserUploadedVideos = async (req, res, next) => {
     next(err);
   }
 };
+
+
+//--------LINKS------
+
+// PUT /api/users/social-links - update social links and website
+exports.updateSocialLinks = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { website, socialLinks, customLinks } = req.body;
+    
+    const updateData = {};
+    
+    if (website !== undefined) updateData.website = website;
+    
+    if (socialLinks) {
+      updateData.socialLinks = {};
+      
+      // Update individual social platforms
+      const socialPlatforms = ['youtube', 'twitter', 'instagram', 'facebook', 'tiktok', 'linkedin', 'github', 'twitch', 'discord'];
+      socialPlatforms.forEach(platform => {
+        if (socialLinks[platform] !== undefined) {
+          updateData.socialLinks[platform] = socialLinks[platform];
+        }
+      });
+    }
+    
+    if (customLinks !== undefined) {
+      // Validate custom links
+      if (Array.isArray(customLinks)) {
+        const validLinks = customLinks.filter(link => 
+          link && 
+          typeof link.title === 'string' && 
+          link.title.trim() !== '' &&
+          typeof link.url === 'string' && 
+          link.url.trim() !== ''
+        );
+        
+        // Limit to 5 custom links
+        updateData.socialLinks = updateData.socialLinks || {};
+        updateData.socialLinks.customLinks = validLinks.slice(0, 5);
+      }
+    }
+
+    const user = await User.findByIdAndUpdate(
+      userId, 
+      updateData, 
+      { new: true }
+    ).select("-password -__v");
+
+    res.json({
+      message: "Social links updated successfully",
+      user: user
+    });
+  } catch (err) {
+    console.error("Update social links error:", err);
+    next(err);
+  }
+};
+
+// GET /api/users/social-links - get current user's social links
+exports.getSocialLinks = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    
+    const user = await User.findById(userId).select("website socialLinks");
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    
+    res.json({
+      website: user.website,
+      socialLinks: user.socialLinks
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/users/custom-link - add a custom link
+exports.addCustomLink = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { title, url } = req.body;
+    
+    if (!title || !url) {
+      return res.status(400).json({ message: "Title and URL are required" });
+    }
+    
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    
+    // Initialize socialLinks if it doesn't exist
+    if (!user.socialLinks) {
+      user.socialLinks = { customLinks: [] };
+    }
+    
+    // Initialize customLinks array if it doesn't exist
+    if (!user.socialLinks.customLinks) {
+      user.socialLinks.customLinks = [];
+    }
+    
+    // Check if maximum limit reached (5 links)
+    if (user.socialLinks.customLinks.length >= 5) {
+      return res.status(400).json({ message: "Maximum of 5 custom links allowed" });
+    }
+    
+    // Add new link
+    user.socialLinks.customLinks.push({ title, url });
+    
+    await user.save();
+    
+    res.json({
+      message: "Custom link added successfully",
+      customLinks: user.socialLinks.customLinks
+    });
+  } catch (err) {
+    console.error("Add custom link error:", err);
+    next(err);
+  }
+};
+
+// DELETE /api/users/custom-link/:index - remove a custom link by index
+exports.removeCustomLink = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const linkIndex = parseInt(req.params.index);
+    
+    if (isNaN(linkIndex) || linkIndex < 0) {
+      return res.status(400).json({ message: "Invalid link index" });
+    }
+    
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    
+    if (!user.socialLinks?.customLinks || linkIndex >= user.socialLinks.customLinks.length) {
+      return res.status(400).json({ message: "Link not found" });
+    }
+    
+    // Remove the link
+    user.socialLinks.customLinks.splice(linkIndex, 1);
+    await user.save();
+    
+    res.json({
+      message: "Custom link removed successfully",
+      customLinks: user.socialLinks.customLinks
+    });
+  } catch (err) {
+    console.error("Remove custom link error:", err);
+    next(err);
+  }
+};

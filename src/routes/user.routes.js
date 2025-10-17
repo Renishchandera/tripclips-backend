@@ -12,7 +12,11 @@ const {
   removeAvatar,
   removeBanner,
   getMyUploadedVideos,        // Add this
-  getUserUploadedVideos       // Add this
+  getUserUploadedVideos,
+  getSocialLinks,
+  updateSocialLinks,
+  addCustomLink,
+  removeCustomLink      // Add this
 } = require("../controllers/user.controller");
 
 const { uploadImages, uploadSingle, handleUploadError } = require("../middlewares/uploadMiddleware");
@@ -42,5 +46,11 @@ router.post("/upload-avatar", uploadSingle('avatar'), handleUploadError, uploadA
 router.post("/upload-banner", uploadSingle('banner'), handleUploadError, uploadBanner);
 router.delete("/avatar", removeAvatar);
 router.delete("/banner", removeBanner);
+
+// Social links routes
+router.get("/social-links", getSocialLinks);
+router.put("/social-links", updateSocialLinks);
+router.post("/custom-link", addCustomLink);
+router.delete("/custom-link/:index", removeCustomLink);
 
 module.exports = router;

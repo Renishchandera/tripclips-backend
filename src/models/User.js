@@ -1,4 +1,3 @@
-// models/User.js
 const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 
@@ -12,6 +11,22 @@ const userSchema = new mongoose.Schema(
     bannerUrl: { type: String },
     bannerPublicId: { type: String }, // Cloudinary public_id for banner
     channelDescription: { type: String, default: "" },
+    website: { type: String, default: "" },
+    socialLinks: {
+      youtube: { type: String, default: "" },
+      twitter: { type: String, default: "" },
+      instagram: { type: String, default: "" },
+      facebook: { type: String, default: "" },
+      tiktok: { type: String, default: "" },
+      linkedin: { type: String, default: "" },
+      github: { type: String, default: "" },
+      twitch: { type: String, default: "" },
+      discord: { type: String, default: "" },
+      customLinks: [{
+        title: { type: String, required: true },
+        url: { type: String, required: true }
+      }]
+    },
     role: { type: String, enum: ["user", "admin"], default: "user" },
     // Cached counts for performance
     subscribersCount: { type: Number, default: 0 },

@@ -3,13 +3,27 @@ const bcrypt = require("bcrypt");
 
 const userSchema = new mongoose.Schema(
   {
-    username: { type: String, required: true, unique: true },
+    username: { 
+      type: String, 
+      required: true, 
+      unique: true,
+      minlength: [3, "Username must be at least 3 characters long"],
+      maxlength: [20, "Username cannot exceed 20 characters"],
+      match: [/^[a-zA-Z0-9]([a-zA-Z0-9_-]{1,18}[a-zA-Z0-9])?$/, "Username can only contain letters, numbers, underscores and hyphens, and must start and end with alphanumeric characters"]
+    },
+    displayName: {
+      type: String, 
+      required: true,
+      minlength: [2, "Display name must be at least 2 characters long"],
+      maxlength: [30, "Display name cannot exceed 30 characters"],
+      match: [/^[a-zA-Z0-9]([a-zA-Z0-9 _-]{0,28}[a-zA-Z0-9])?$/, "Display name can only contain letters, numbers, spaces, underscores and hyphens, and must start and end with alphanumeric characters"]
+    },
     email: { type: String, required: true, unique: true },
     password: { type: String, required: true },
     avatarUrl: { type: String },
-    avatarPublicId: { type: String }, // Cloudinary public_id for avatar
+    avatarPublicId: { type: String },
     bannerUrl: { type: String },
-    bannerPublicId: { type: String }, // Cloudinary public_id for banner
+    bannerPublicId: { type: String },
     channelDescription: { type: String, default: "" },
     website: { type: String, default: "" },
     socialLinks: {
@@ -18,8 +32,6 @@ const userSchema = new mongoose.Schema(
       instagram: { type: String, default: "" },
       facebook: { type: String, default: "" },
       tiktok: { type: String, default: "" },
-      linkedin: { type: String, default: "" },
-      github: { type: String, default: "" },
       twitch: { type: String, default: "" },
       discord: { type: String, default: "" },
       customLinks: [{
@@ -28,7 +40,6 @@ const userSchema = new mongoose.Schema(
       }]
     },
     role: { type: String, enum: ["user", "admin"], default: "user" },
-    // Cached counts for performance
     subscribersCount: { type: Number, default: 0 },
     videosCount: { type: Number, default: 0 },
   },

@@ -37,7 +37,7 @@ exports.getUserProfileById = async (req, res, next) => {
 exports.updateCurrentUserProfile = async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const { username, channelDescription, website } = req.body;
+    const { username, channelDescription, website, displayName } = req.body;
     
     // Find user first to get current image public_ids
     const currentUser = await User.findById(userId);
@@ -49,6 +49,7 @@ exports.updateCurrentUserProfile = async (req, res, next) => {
     if (username) updatedData.username = username;
     if (channelDescription !== undefined) updatedData.channelDescription = channelDescription;
     if (website !== undefined) updatedData.website = website;
+    if(displayName !== undefined) updatedData.displayName = displayName;
 
     // Handle avatar upload if provided
     if (req.files && req.files.avatar) {

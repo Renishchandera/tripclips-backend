@@ -272,13 +272,13 @@ exports.getUserTrail = async (req, res, next) => {
     }
     
     // Get subscription status if user is authenticated
-    let isSubscribed = false;
+    let isSubscribed = null;
     console.log("Request.user", req.user);
     //user will be undefined if this is public route, and it is pblic route.
     if (req.user) {
       isSubscribed = await Subscription.findOne({
-        subscriber: req.user.id,
-        creator: user._id
+        subscriber: req.user._id,
+        channel: user._id
       });
       
     }else{

@@ -24,8 +24,6 @@ const { uploadImages, uploadSingle, handleUploadError } = require("../middleware
 const router = express.Router();
 
 // Public routes (no auth required)
-router.get("/trail/:identifier", getUserTrail);
-router.get("/:id/uploaded-videos", getUserUploadedVideos); // Public: get any user's videos
 
 // Protected routes (auth required)
 router.use(auth);
@@ -34,6 +32,9 @@ router.use(auth);
 router.get("/profile", getCurrentUserProfile);
 router.get("/my-trail", getMyTrail);
 router.get("/:id/profile", getUserProfileById);
+router.get("/trail/:identifier", getUserTrail);
+//TODO: Make the public route functionality properly across whole backend to ensure the proper and secure guest/No auth borwsing!!!!
+router.get("/:id/uploaded-videos", getUserUploadedVideos); // Public: get any user's videos - Now private
 
 // Video routes
 router.get("/uploaded-videos/my-videos", getMyUploadedVideos); // Current user's videos

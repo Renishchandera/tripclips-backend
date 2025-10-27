@@ -4,12 +4,48 @@ const Like = require("../models/Like");
 const Subscription = require("../models/Subscription");
 const VideoView = require("../models/VideoView");
 // Save metadata after Cloudinary upload
+// Save metadata after Cloudinary upload
 exports.createFromCloudinary = async (req, res, next) => {
   try {
     const { title, description, categories, location, publicId, videoUrl, duration } = req.body;
 
     if (!title || !publicId || !videoUrl) {
       return res.status(400).json({ message: "Missing required fields" });
+    }
+
+    let finalDuration = 0;
+
+    // Always fetch duration from Cloudinary for verification
+    try {
+      console.log('Fetching video duration from Cloudinary for verification...');
+      
+      // Get video details from Cloudinary which includes duration
+      const cloudinaryResult = await cloudinary.api.resource(publicId, {
+        resource_type: 'video'
+      });
+      
+      if (cloudinaryResult && cloudinaryResult.duration) {
+        finalDuration = Math.round(cloudinaryResult.duration);
+        console.log(`Cloudinary duration: ${finalDuration} seconds`);
+        
+        // Log if frontend duration was different (potential manipulation)
+        if (duration && duration !== finalDuration) {
+          console.warn(`Duration mismatch - Frontend: ${duration}s, Cloudinary: ${finalDuration}s`);
+        } else if (duration) {
+          console.log(`Duration verified - Frontend: ${duration}s, Cloudinary: ${finalDuration}s`);
+        } else {
+          console.log(`No duration provided from frontend, using Cloudinary: ${finalDuration}s`);
+        }
+      } else {
+        console.log('Could not retrieve duration from Cloudinary, using fallback');
+        // If Cloudinary fails, use frontend duration as fallback (with caution)
+        finalDuration = duration || 0;
+      }
+    } catch (cloudinaryError) {
+      console.error('Error fetching duration from Cloudinary:', cloudinaryError);
+      // If Cloudinary API fails, use frontend duration as fallback
+      finalDuration = duration || 0;
+      console.log(`Using frontend duration as fallback: ${finalDuration}s`);
     }
 
     const doc = await Video.create({
@@ -19,7 +55,7 @@ exports.createFromCloudinary = async (req, res, next) => {
       location,
       publicId,
       videoUrl,
-      duration,
+      duration: finalDuration,
       thumbnailUrl: cloudinary.url(publicId, {
         resource_type: "video",
         format: "jpg",
@@ -27,16 +63,15 @@ exports.createFromCloudinary = async (req, res, next) => {
       }),
       uploadedBy: req.user?._id, // if you add auth
     });
+    
     // Populate the uploadedBy field before sending response
     await doc.populate("uploadedBy", "username avatarUrl");
-    
     
     res.status(201).json(doc);
   } catch (e) {
     next(e);
   }
 };
-
 // // controllers/video.controller.js
 // exports.list = async (req, res, next) => {
 //   try {

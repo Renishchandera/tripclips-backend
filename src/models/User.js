@@ -24,7 +24,7 @@ const userSchema = new mongoose.Schema(
     avatarPublicId: { type: String },
     bannerUrl: { type: String },
     bannerPublicId: { type: String },
-    channelDescription: { type: String, default: "" },
+    channelDescription: { type: String, default: "",  maxlength: [800, "Channel description cannot exceed 800 characters"] },
     website: { type: String, default: "" },
     socialLinks: {
       youtube: { type: String, default: "" },

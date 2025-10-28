@@ -104,15 +104,9 @@ const itinerarySchema = new mongoose.Schema({
   totalActualSpent: Number,
   // Cover image for the itinerary
   coverImage: String,
-  // Timestamps
-  createdAt: {
-    type: Date,
-    default: Date.now
-  },
-  updatedAt: {
-    type: Date,
-    default: Date.now
-  }
+  
+}, {
+  timestamps: true
 });
 
 // Update the `updatedAt` field before saving

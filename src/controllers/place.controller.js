@@ -624,8 +624,7 @@ exports.getPlaceComments = async (req, res) => {
 
     // Get vibe ratings with comments (where comment exists and is not empty)
     const comments = await VibeRating.find({
-      place: placeId,
-      comment: { $exists: true, $ne: "" }
+      place: placeId
     })
     .populate('user', 'username avatarUrl')
     .select('user ratings comment createdAt')
@@ -636,8 +635,7 @@ exports.getPlaceComments = async (req, res) => {
 
     // Get total count for pagination
     const totalComments = await VibeRating.countDocuments({
-      place: placeId,
-      comment: { $exists: true, $ne: "" }
+      place: placeId
     });
 
     // Calculate average ratings for each comment

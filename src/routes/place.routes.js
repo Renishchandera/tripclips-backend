@@ -18,18 +18,24 @@ const placeValidation = [
   body('address.formatted').trim().isLength({ min: 1 }).withMessage('Formatted address is required')
 ];
 
+// Validation middleware
 const vibeRatingValidation = [
   body('ratings').isObject().withMessage('Ratings must be an object'),
   body('ratings.serene').optional().isInt({ min: 0, max: 100 }).withMessage('Serene rating must be between 0 and 100'),
-  body('ratings.electrifying').optional().isInt({ min: 0, max: 100 }).withMessage('Electrifying rating must be between 0 and 100'),
-  body('ratings.instaFamous').optional().isInt({ min: 0, max: 100 }).withMessage('InstaFamous rating must be between 0 and 100'),
-  body('ratings.authentic').optional().isInt({ min: 0, max: 100 }).withMessage('Authentic rating must be between 0 and 100'),
-  body('ratings.mindBlowing').optional().isInt({ min: 0, max: 100 }).withMessage('MindBlowing rating must be between 0 and 100'),
-  body('ratings.romantic').optional().isInt({ min: 0, max: 100 }).withMessage('Romantic rating must be between 0 and 100'),
   body('ratings.adventurous').optional().isInt({ min: 0, max: 100 }).withMessage('Adventurous rating must be between 0 and 100'),
   body('ratings.cultural').optional().isInt({ min: 0, max: 100 }).withMessage('Cultural rating must be between 0 and 100'),
+  body('ratings.romantic').optional().isInt({ min: 0, max: 100 }).withMessage('Romantic rating must be between 0 and 100'),
   body('ratings.familyFriendly').optional().isInt({ min: 0, max: 100 }).withMessage('FamilyFriendly rating must be between 0 and 100'),
   body('ratings.luxury').optional().isInt({ min: 0, max: 100 }).withMessage('Luxury rating must be between 0 and 100'),
+  body('ratings.photogenic').optional().isInt({ min: 0, max: 100 }).withMessage('Photogenic rating must be between 0 and 100'),
+  body('ratings.authentic').optional().isInt({ min: 0, max: 100 }).withMessage('Authentic rating must be between 0 and 100'),
+  body('ratings.mindBlowing').optional().isInt({ min: 0, max: 100 }).withMessage('MindBlowing rating must be between 0 and 100'),
+  body('ratings.electrifying').optional().isInt({ min: 0, max: 100 }).withMessage('Electrifying rating must be between 0 and 100'),
+  body('ratings.nature').optional().isInt({ min: 0, max: 100 }).withMessage('Nature rating must be between 0 and 100'),
+  body('ratings.historical').optional().isInt({ min: 0, max: 100 }).withMessage('Historical rating must be between 0 and 100'),
+  body('ratings.culinary').optional().isInt({ min: 0, max: 100 }).withMessage('Culinary rating must be between 0 and 100'),
+  body('ratings.artistic').optional().isInt({ min: 0, max: 100 }).withMessage('Artistic rating must be between 0 and 100'),
+  body('ratings.wellness').optional().isInt({ min: 0, max: 100 }).withMessage('Wellness rating must be between 0 and 100'),
   body('comment').optional().trim().isLength({ max: 500 }).withMessage('Comment must be less than 500 characters')
 ];
 
@@ -66,15 +72,18 @@ router.get('/type', [
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
 ], placeController.getPlacesByType);
 
+// Route validation
 router.get('/vibe', [
   query('vibeType').isIn([
-    'serene', 'electrifying', 'instaFamous', 'authentic', 'mindBlowing',
-    'romantic', 'adventurous', 'cultural', 'familyFriendly', 'luxury'
+    'serene', 'adventurous', 'cultural', 'romantic', 'familyFriendly',
+    'luxury', 'photogenic', 'authentic', 'mindBlowing', 'electrifying',
+    'nature', 'historical', 'culinary', 'artistic', 'wellness'
   ]).withMessage('Invalid vibe type'),
   query('minScore').optional().isInt({ min: 0, max: 100 }).withMessage('Min score must be between 0 and 100'),
   query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
 ], placeController.getPlacesByVibe);
+
 
 router.get('/trending', [
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')

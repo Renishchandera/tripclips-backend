@@ -87,12 +87,32 @@ const vibeRatingSchema = new Schema({
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
   },
-  electrifying: { 
+  adventurous: { 
     total: { type: Number, default: 0 },
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
   },
-  instaFamous: { 
+  cultural: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  romantic: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  familyFriendly: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  luxury: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  photogenic: { 
     total: { type: Number, default: 0 },
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
@@ -107,27 +127,32 @@ const vibeRatingSchema = new Schema({
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
   },
-  romantic: { 
+  electrifying: { 
     total: { type: Number, default: 0 },
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
   },
-  adventurous: { 
+  nature: { 
     total: { type: Number, default: 0 },
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
   },
-  cultural: { 
+  historical: { 
     total: { type: Number, default: 0 },
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
   },
-  familyFriendly: { 
+  culinary: { 
     total: { type: Number, default: 0 },
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
   },
-  luxury: { 
+  artistic: { 
+    total: { type: Number, default: 0 },
+    count: { type: Number, default: 0 },
+    average: { type: Number, default: 0 }
+  },
+  wellness: { 
     total: { type: Number, default: 0 },
     count: { type: Number, default: 0 },
     average: { type: Number, default: 0 }
@@ -258,18 +283,23 @@ const placeSchema = new Schema({
   // Vibe Ratings (Aggregated from user votes)
   vibeRatings: { 
     type: vibeRatingSchema, 
-    default: () => ({
-      serene: { total: 0, count: 0, average: 0 },
-      electrifying: { total: 0, count: 0, average: 0 },
-      instaFamous: { total: 0, count: 0, average: 0 },
-      authentic: { total: 0, count: 0, average: 0 },
-      mindBlowing: { total: 0, count: 0, average: 0 },
-      romantic: { total: 0, count: 0, average: 0 },
-      adventurous: { total: 0, count: 0, average: 0 },
-      cultural: { total: 0, count: 0, average: 0 },
-      familyFriendly: { total: 0, count: 0, average: 0 },
-      luxury: { total: 0, count: 0, average: 0 }
-    })
+     default: () => ({
+    serene: { total: 0, count: 0, average: 0 },
+    adventurous: { total: 0, count: 0, average: 0 },
+    cultural: { total: 0, count: 0, average: 0 },
+    romantic: { total: 0, count: 0, average: 0 },
+    familyFriendly: { total: 0, count: 0, average: 0 },
+    luxury: { total: 0, count: 0, average: 0 },
+    photogenic: { total: 0, count: 0, average: 0 },
+    authentic: { total: 0, count: 0, average: 0 },
+    mindBlowing: { total: 0, count: 0, average: 0 },
+    electrifying: { total: 0, count: 0, average: 0 },
+    nature: { total: 0, count: 0, average: 0 },
+    historical: { total: 0, count: 0, average: 0 },
+    culinary: { total: 0, count: 0, average: 0 },
+    artistic: { total: 0, count: 0, average: 0 },
+    wellness: { total: 0, count: 0, average: 0 }
+  })
   },
   
   // Social Proof
@@ -356,11 +386,18 @@ placeSchema.pre('save', function(next) {
 });
 
 // Method to calculate popularity score
+// Update the calculatePopularity method (around line 310) to include all vibes:
 placeSchema.methods.calculatePopularity = function() {
   const baseScore = 100;
-  const vibeWeight = Object.values(this.vibeRatings.toObject()).reduce((sum, vibe) => {
-    return sum + (vibe.average || 0);
-  }, 0) / 10; // Average of all vibe ratings
+  const allVibes = [
+    'serene', 'adventurous', 'cultural', 'romantic', 'familyFriendly',
+    'luxury', 'photogenic', 'authentic', 'mindBlowing', 'electrifying',
+    'nature', 'historical', 'culinary', 'artistic', 'wellness'
+  ];
+  
+  const vibeWeight = allVibes.reduce((sum, vibe) => {
+    return sum + (this.vibeRatings[vibe]?.average || 0);
+  }, 0) / allVibes.length;
   
   const mediaWeight = (this.images?.length || 0) * 2;
   const videoWeight = (this.videos?.length || 0) * 5;
@@ -369,9 +406,13 @@ placeSchema.methods.calculatePopularity = function() {
 };
 
 // Method to update vibe rating averages
+
 placeSchema.methods.updateVibeAverages = function() {
-  const vibeTypes = ['serene', 'electrifying', 'instaFamous', 'authentic', 'mindBlowing', 
-                     'romantic', 'adventurous', 'cultural', 'familyFriendly', 'luxury'];
+  const vibeTypes = [
+    'serene', 'adventurous', 'cultural', 'romantic', 'familyFriendly',
+    'luxury', 'photogenic', 'authentic', 'mindBlowing', 'electrifying',
+    'nature', 'historical', 'culinary', 'artistic', 'wellness'
+  ];
   
   vibeTypes.forEach(vibe => {
     if (this.vibeRatings[vibe].count > 0) {

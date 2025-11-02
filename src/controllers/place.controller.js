@@ -709,3 +709,44 @@ exports.getPlaceVibeRatings = async (req, res) => {
     res.status(500).json({ message: 'Server error while fetching vibe ratings' });
   }
 };
+
+
+
+// Add to your place controller
+exports.searchPlacesAutocomplete = async (req, res) => {
+  try {
+    const { query, limit = 10 } = req.query;
+    
+    if (!query || query.length < 2) {
+      return res.json({ places: [] });
+    }
+
+    const places = await Place.find({
+      status: 'active',
+      $or: [
+        { name: { $regex: query, $options: 'i' } },
+        { 'address.formatted': { $regex: query, $options: 'i' } },
+        { 'address.city': { $regex: query, $options: 'i' } },
+        { 'address.country': { $regex: query, $options: 'i' } }
+      ]
+    })
+    .select('name address type mainImage coordinates popularityScore')
+    .sort({ popularityScore: -1 })
+    .limit(parseInt(limit));
+
+    // Format the response for autocomplete
+    const formattedPlaces = places.map(place => ({
+      _id: place._id,
+      name: place.name,
+      displayName: `${place.name}, ${place.address?.city || place.address?.country || 'Unknown Location'}`,
+      address: place.address,
+      type: place.type,
+      coordinates: place.coordinates
+    }));
+
+    res.json({ places: formattedPlaces });
+  } catch (error) {
+    console.error('Error in place autocomplete:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};

@@ -55,11 +55,20 @@ router.get('/', [
   query('sortOrder').optional().isIn(['asc', 'desc']).withMessage('Sort order must be asc or desc')
 ], placeController.getAllPlaces);
 
+
+// Add to your place routes
+router.get('/search/autocomplete', placeController.searchPlacesAutocomplete);
+
+
+
 router.get('/search', [
   query('query').trim().isLength({ min: 1 }).withMessage('Search query is required'),
   query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
 ], placeController.searchPlaces);
+
+
+
 
 router.get('/type', [
   query('type').isIn([
@@ -150,6 +159,9 @@ router.get('/:id/vibe-ratings', [
   query('page').optional().isInt({ min: 1 }).withMessage('Page must be a positive integer'),
   query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('Limit must be between 1 and 50')
 ], placeController.getPlaceVibeRatings);
+
+
+
 
 
 module.exports = router;

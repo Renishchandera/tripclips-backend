@@ -470,4 +470,7 @@ placeSchema.statics.findByVibe = function(vibeType, minScore = 70, limit = 20) {
   .limit(limit);
 };
 
+
+
+
 module.exports = mongoose.model('Place', placeSchema);

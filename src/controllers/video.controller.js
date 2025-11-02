@@ -3,11 +3,12 @@ const cloudinary = require("../config/cloudinary");
 const Like = require("../models/Like");
 const Subscription = require("../models/Subscription");
 const VideoView = require("../models/VideoView");
+const Place = require("../models/Place");
 // Save metadata after Cloudinary upload
-// Save metadata after Cloudinary upload
+// Update your video controller
 exports.createFromCloudinary = async (req, res, next) => {
   try {
-    const { title, description, categories, location, publicId, videoUrl, duration } = req.body;
+    const { title, description, categories, places, location, publicId, videoUrl, duration } = req.body;
 
     if (!title || !publicId || !videoUrl) {
       return res.status(400).json({ message: "Missing required fields" });
@@ -19,7 +20,6 @@ exports.createFromCloudinary = async (req, res, next) => {
     try {
       console.log('Fetching video duration from Cloudinary for verification...');
       
-      // Get video details from Cloudinary which includes duration
       const cloudinaryResult = await cloudinary.api.resource(publicId, {
         resource_type: 'video'
       });
@@ -28,7 +28,6 @@ exports.createFromCloudinary = async (req, res, next) => {
         finalDuration = Math.round(cloudinaryResult.duration);
         console.log(`Cloudinary duration: ${finalDuration} seconds`);
         
-        // Log if frontend duration was different (potential manipulation)
         if (duration && duration !== finalDuration) {
           console.warn(`Duration mismatch - Frontend: ${duration}s, Cloudinary: ${finalDuration}s`);
         } else if (duration) {
@@ -38,21 +37,32 @@ exports.createFromCloudinary = async (req, res, next) => {
         }
       } else {
         console.log('Could not retrieve duration from Cloudinary, using fallback');
-        // If Cloudinary fails, use frontend duration as fallback (with caution)
         finalDuration = duration || 0;
       }
     } catch (cloudinaryError) {
       console.error('Error fetching duration from Cloudinary:', cloudinaryError);
-      // If Cloudinary API fails, use frontend duration as fallback
       finalDuration = duration || 0;
       console.log(`Using frontend duration as fallback: ${finalDuration}s`);
+    }
+
+    // Validate that places exist in database
+    let validPlaces = [];
+    if (places && places.length > 0) {
+      const placeDocs = await Place.find({ _id: { $in: places } });
+      validPlaces = placeDocs.map(place => place._id);
+      
+      if (validPlaces.length !== places.length) {
+        console.warn(`Some place IDs were invalid. Expected: ${places.length}, Found: ${validPlaces.length}`);
+      }
     }
 
     const doc = await Video.create({
       title,
       description,
       categories,
-      location,
+      places: validPlaces, // Store valid place references
+      location: location || (validPlaces.length > 0 ? 
+        validPlaces.map(p => p.name).join(', ') : ''), // Generate location string
       publicId,
       videoUrl,
       duration: finalDuration,
@@ -61,51 +71,20 @@ exports.createFromCloudinary = async (req, res, next) => {
         format: "jpg",
         transformation: [{ width: 640, height: 360, crop: "fill" }],
       }),
-      uploadedBy: req.user?._id, // if you add auth
+      uploadedBy: req.user?._id,
     });
     
-    // Populate the uploadedBy field before sending response
-    await doc.populate("uploadedBy", "username avatarUrl");
+    // Populate the places and uploadedBy fields
+    await doc.populate([
+      { path: "uploadedBy", select: "username avatarUrl" },
+      { path: "places", select: "name type address coordinates" }
+    ]);
     
     res.status(201).json(doc);
   } catch (e) {
     next(e);
   }
 };
-// // controllers/video.controller.js
-// exports.list = async (req, res, next) => {
-//   try {
-//     const { q, category, page = 1, limit = 12 } = req.query;
-
-//     const filter = {};
-//     if (q) {
-//       filter.title = new RegExp(q, "i"); // search by title
-//     }
-//     if (category && category !== "All") {
-//       filter.category = category;
-//     }
-
-//     const skip = (parseInt(page) - 1) * parseInt(limit);
-
-//     const [items, total] = await Promise.all([
-//       Video.find(filter)
-//         .populate("uploadedBy", "username avatarUrl")
-//         .sort({ createdAt: -1 })
-//         .skip(skip)
-//         .limit(parseInt(limit)),
-//       Video.countDocuments(filter),
-//     ]);
-
-//     res.json({
-//       items,
-//       total,
-//       page: parseInt(page),
-//       totalPages: Math.ceil(total / limit),
-//     });
-//   } catch (e) {
-//     next(e);
-//   }
-// };
 // In video.controller.js - update to remove tags filtering
 exports.list = async (req, res, next) => {
   try {
@@ -162,25 +141,7 @@ exports.list = async (req, res, next) => {
     next(e);
   }
 };
-// // Update the getOne method to increment views and populate uploader
-// exports.getOne = async (req, res, next) => {
-//   try {
-//     const v = await Video.findByIdAndUpdate(
-//       req.params.id,
-//       { $inc: { viewsCount: 1 } }, // Increment view count
-//       { new: true } // Return the updated document
-//     ).populate("uploadedBy", "username avatarUrl"); // Populate uploader info
 
-//     if (!v) return res.status(404).json({ message: "Not found" });
-
-//     res.json(v);
-//   } catch (e) {
-//     next(e);
-//   }
-// };
-// Update the getOne method in video.controller.js
-// In video.controller.js - getOne method
-// In video.controller.js
 exports.getOne = async (req, res, next) => {
   try {
     const video = await Video.findById(req.params.id)

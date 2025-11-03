@@ -348,12 +348,17 @@ placeSchema.index({ trendingScore: -1 });
 
 // Virtual for geospatial queries
 placeSchema.virtual('location').get(function() {
+  if (!this.coordinates || 
+      typeof this.coordinates.longitude === 'undefined' || 
+      typeof this.coordinates.latitude === 'undefined') {
+    return null;
+  }
+  
   return {
     type: 'Point',
     coordinates: [this.coordinates.longitude, this.coordinates.latitude]
   };
 });
-
 placeSchema.index({ location: '2dsphere' });
 
 // Text search index

@@ -125,6 +125,7 @@ exports.list = async (req, res, next) => {
     const [items, total] = await Promise.all([
       Video.find(filter)
         .populate("uploadedBy", "username avatarUrl subscribersCount")
+        .populate("places", "name type")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit)),
@@ -145,7 +146,8 @@ exports.list = async (req, res, next) => {
 exports.getOne = async (req, res, next) => {
   try {
     const video = await Video.findById(req.params.id)
-      .populate("uploadedBy", "username avatarUrl subscribersCount");
+      .populate("uploadedBy", "username avatarUrl subscribersCount")
+      .populate("places", "name type");
 
     if (!video) return res.status(404).json({ message: "Video not found" });
 

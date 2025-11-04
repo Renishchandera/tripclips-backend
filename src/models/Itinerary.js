@@ -1,69 +1,230 @@
 // models/Itinerary.js
 const mongoose = require('mongoose');
 
+const transportationSchema = new mongoose.Schema({
+  mode: {
+    type: String,
+    enum: ['walking', 'driving', 'taxi', 'bus', 'train', 'flight', 'bicycle', 'boat', 'other'],
+    required: true
+  },
+  duration: String, // "15 mins", "2 hours"
+  distance: String, // "5 km", "200 miles"
+  notes: String,
+  estimatedCost: Number
+});
+
+const activitySchema = new mongoose.Schema({
+  // Core activity information
+  place: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Place',
+    required: false // Can be null for custom activities
+  },
+  customPlaceName: String,
+  customPlaceDetails: {
+    address: String,
+    type: String,
+    coordinates: {
+      latitude: Number,
+      longitude: Number
+    }
+  },
+  
+  // Timing
+  startTime: String, // "09:00" - 24h format
+  endTime: String,   // "11:30"
+  duration: Number,  // in minutes (calculated)
+  flexibleTiming: {
+    type: Boolean,
+    default: false
+  },
+  
+  // Activity details
+  title: String, // Auto-generated from place name or custom
+  description: String,
+  category: {
+    type: String,
+    enum: ['accommodation', 'dining', 'sightseeing', 'activity', 'shopping', 'transport', 'relaxation', 'other'],
+    default: 'sightseeing'
+  },
+  
+  // Status & booking
+  status: {
+    type: String,
+    enum: ['planned', 'booked', 'confirmed', 'completed', 'cancelled'],
+    default: 'planned'
+  },
+  bookingInfo: {
+    confirmationNumber: String,
+    provider: String,
+    cost: Number,
+    notes: String
+  },
+  
+  // Costs
+  estimatedCost: Number,
+  actualCost: Number,
+  currency: {
+    type: String,
+    default: 'USD'
+  },
+  
+  // Metadata
+  notes: String,
+  priority: {
+    type: String,
+    enum: ['must-do', 'nice-to-have', 'optional'],
+    default: 'must-do'
+  },
+  order: Number, // For drag & drop ordering
+  
+  // Media & attachments
+  photos: [String],
+  documents: [String],
+  
+  // Weather considerations
+  weatherDependent: {
+    type: Boolean,
+    default: false
+  },
+  indoorActivity: {
+    type: Boolean,
+    default: false
+  }
+}, { timestamps: true });
+
 const daySchema = new mongoose.Schema({
-  // Date for this specific day (e.g., "2023-10-28")
   date: {
     type: Date,
     required: true
   },
-  // A title for the day (Optional, can be auto-generated: "Day 1: Exploring Rome")
   title: String,
-  // Notes for the entire day (e.g., "Remember to buy museum tickets online")
   notes: String,
-  // The list of activities for this day
-  activities: [{
-    // Reference to the Place from your database (if it exists)
-    placeId: {
+  
+  // Location for the day (main destination)
+  location: {
+    place: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Place'
     },
-    // If the place is not in the DB, users can manually enter a name
-    customPlaceName: String,
-    // The time for this activity (e.g., "09:00", "14:30")
-    // Storing as String is simpler for UI. Alternatively, use a Date object for precision.
-    startTime: String,
-    endTime: String,
-    // Activity-specific notes (e.g., "Meet Sarah at the entrance", "Order the pasta")
-    notes: String,
-    // For custom ordering within a day (to handle drag & drop)
-    order: Number,
-    // Transportation mode to next activity (e.g., "walking", "taxi", "train", "15 min drive")
-    transportation: {
-      mode: String,
-      duration: String // "15 mins"
+    customLocation: String
+  },
+  
+  // Activities with transportation between them
+  activities: [activitySchema],
+  
+  // Transportation between activities
+  transportation: [transportationSchema],
+  
+  // Daily summary
+  estimatedBudget: Number,
+  actualSpent: Number,
+  dailySummary: String,
+  
+  // Weather data (can be populated from external API)
+  weather: {
+    high: Number,
+    low: Number,
+    condition: String,
+    icon: String
+  }
+}, { timestamps: true });
+
+const packingItemSchema = new mongoose.Schema({
+  item: {
+    type: String,
+    required: true
+  },
+  category: {
+    type: String,
+    enum: ['clothing', 'electronics', 'toiletries', 'documents', 'medications', 'outdoor', 'other'],
+    required: true
+  },
+  quantity: {
+    type: Number,
+    default: 1
+  },
+  isPacked: {
+    type: Boolean,
+    default: false
+  },
+  important: {
+    type: Boolean,
+    default: false
+  },
+  notes: String
+});
+
+const expenseSchema = new mongoose.Schema({
+  category: {
+    type: String,
+    enum: ['accommodation', 'food', 'transport', 'activities', 'shopping', 'other'],
+    required: true
+  },
+  description: String,
+  amount: Number,
+  currency: {
+    type: String,
+    default: 'USD'
+  },
+  date: Date,
+  paidBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  splitBetween: [{
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
     },
-    // Estimated cost for this activity
-    estimatedCost: Number,
-    // Booking confirmation number or info
-    bookingInfo: String,
-    // Status (e.g., "confirmed", "idea", "booked")
-    status: {
-      type: String,
-      enum: ['idea', 'planned', 'booked', 'completed'],
-      default: 'idea'
-    }
-  }],
-  // Total estimated budget for the day (can be calculated)
-  estimatedBudget: Number
+    amount: Number
+  }]
 });
 
 const itinerarySchema = new mongoose.Schema({
+  // Basic info
   title: {
     type: String,
     required: true,
-    trim: true
+    trim: true,
+    maxlength: 100
   },
-  description: String,
-  // Reference to the creator
+  description: {
+    type: String,
+    maxlength: 500
+  },
+  
+  // Ownership & sharing
   user: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
     required: true
   },
-  // Who is this trip with? (e.g., "Solo", "Family", "Friends - Alex & Sam")
+  collaborators: [{
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
+    role: {
+      type: String,
+      enum: ['viewer', 'editor'],
+      default: 'viewer'
+    },
+    addedAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
+  
+  // Trip details
   travelGroup: String,
-  // Trip duration
+  travelerCount: {
+    adults: { type: Number, default: 1 },
+    children: { type: Number, default: 0 },
+    infants: { type: Number, default: 0 }
+  },
+  
+  // Dates
   startDate: {
     type: Date,
     required: true
@@ -72,47 +233,117 @@ const itinerarySchema = new mongoose.Schema({
     type: Date,
     required: true
   },
-  // Destination(s) - could be a country, city, or multiple
-  destinations: [String],
-  // Privacy setting
+  duration: Number, // in days (calculated)
+  
+  // Destinations
+  destinations: [{
+    place: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Place'
+    },
+    customDestination: String,
+    order: Number
+  }],
+  
+  // Main places referenced in this itinerary (for quick queries)
+  referencedPlaces: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Place'
+  }],
+  
+  // Privacy
   visibility: {
     type: String,
     enum: ['private', 'shared', 'public'],
     default: 'private'
   },
-  // If shared, who has access? (Array of user IDs or shareable link token)
-  sharedWith: [{
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
-  }],
-  shareableLinkToken: String, // A unique token for public sharing
-  // The core of the itinerary - an array of days
+  shareableLinkToken: String,
+  
+  // Content
   days: [daySchema],
-  // Packing list (could be a separate schema, but simple is better here)
-  packingList: [{
-    item: String,
-    category: String, // e.g., 'Clothing', 'Electronics', 'Toiletries'
-    quantity: Number,
-    isPacked: {
-      type: Boolean,
-      default: false
+  packingList: [packingItemSchema],
+  expenses: [expenseSchema],
+  
+  // Budget
+  budget: {
+    totalEstimated: Number,
+    totalActual: Number,
+    currency: {
+      type: String,
+      default: 'USD'
+    },
+    breakdown: {
+      accommodation: Number,
+      transportation: Number,
+      food: Number,
+      activities: Number,
+      shopping: Number,
+      other: Number
     }
-  }],
-  // Total estimated budget for the entire trip
-  totalEstimatedBudget: Number,
-  // Actual spent (could be tracked post-trip)
-  totalActualSpent: Number,
-  // Cover image for the itinerary
+  },
+  
+  // Media
   coverImage: String,
+  photos: [String],
+  
+  // Status
+  status: {
+    type: String,
+    enum: ['planning', 'upcoming', 'in-progress', 'completed', 'cancelled'],
+    default: 'planning'
+  },
+  
+  // Settings
+  settings: {
+    autoCalculateDuration: { type: Boolean, default: true },
+    showWeather: { type: Boolean, default: true },
+    showBudget: { type: Boolean, default: true },
+    timeFormat: { type: String, enum: ['12h', '24h'], default: '12h' }
+  },
+  
+  // Analytics
+  views: { type: Number, default: 0 },
+  likes: { type: Number, default: 0 },
+  shares: { type: Number, default: 0 }
   
 }, {
   timestamps: true
 });
 
-// Update the `updatedAt` field before saving
+// Virtual for duration calculation
+itinerarySchema.virtual('tripDuration').get(function() {
+  if (this.startDate && this.endDate) {
+    const diffTime = Math.abs(this.endDate - this.startDate);
+    return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+  }
+  return 0;
+});
+
+// Pre-save middleware to update duration and referenced places
 itinerarySchema.pre('save', function(next) {
-  this.updatedAt = Date.now();
+  // Update duration
+  if (this.startDate && this.endDate) {
+    this.duration = this.tripDuration;
+  }
+  
+  // Update referenced places from activities
+  const placeIds = new Set();
+  this.days.forEach(day => {
+    day.activities.forEach(activity => {
+      if (activity.place) {
+        placeIds.add(activity.place.toString());
+      }
+    });
+  });
+  
+  this.referencedPlaces = Array.from(placeIds);
   next();
 });
+
+// Index for better performance
+itinerarySchema.index({ user: 1, createdAt: -1 });
+itinerarySchema.index({ 'destinations.place': 1 });
+itinerarySchema.index({ visibility: 1, createdAt: -1 });
+itinerarySchema.index({ startDate: 1, endDate: 1 });
 
 module.exports = mongoose.model('Itinerary', itinerarySchema);

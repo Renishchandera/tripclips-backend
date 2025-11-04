@@ -4,32 +4,47 @@ const { validationResult } = require('express-validator');
 // Get all itineraries for a user
 exports.getUserItineraries = async (req, res) => {
   try {
-    const { page = 1, limit = 10, status } = req.query;
+    const { page = 1, limit = 10, status, search } = req.query;
     const skip = (page - 1) * limit;
 
-    // Build query based on status filter
+    // Build query based on filters
     let query = { user: req.userId };
 
-    if (status) {
+    if (status && status !== 'all') {
       const now = new Date();
       switch (status) {
+        case 'planning':
+          query.status = 'planning';
+          break;
         case 'upcoming':
+          query.status = 'upcoming';
           query.startDate = { $gt: now };
           break;
-        case 'current':
+        case 'in-progress':
+          query.status = 'in-progress';
           query.startDate = { $lte: now };
           query.endDate = { $gte: now };
           break;
         case 'completed':
+          query.status = 'completed';
           query.endDate = { $lt: now };
           break;
       }
     }
 
+    if (search) {
+      query.$or = [
+        { title: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } },
+        { 'destinations.customDestination': { $regex: search, $options: 'i' } }
+      ];
+    }
+
     const itineraries = await Itinerary.find(query)
-      .populate('user', 'name email')
-      .populate('sharedWith', 'name email')
-      .populate('days.activities.placeId', 'name location images')
+      .populate('user', 'username avatarUrl')
+      .populate('collaborators.user', 'username avatarUrl')
+      .populate('destinations.place', 'name type address coordinates images')
+      .populate('referencedPlaces', 'name type images')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
@@ -55,13 +70,15 @@ exports.getItineraryById = async (req, res) => {
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId },
+        { 'collaborators.user': req.userId },
         { visibility: 'public' }
       ]
     })
-      .populate('user', 'name email profilePicture')
-      .populate('sharedWith', 'name email profilePicture')
-      .populate('days.activities.placeId', 'name location images rating priceLevel');
+      .populate('user', 'username avatarUrl subscribersCount')
+      .populate('collaborators.user', 'username avatarUrl')
+      .populate('destinations.place', 'name type address coordinates images vibeRatings')
+      .populate('days.activities.place', 'name type address coordinates images openingHours pricing vibeRatings')
+      .populate('referencedPlaces', 'name type images coordinates');
 
     if (!itinerary) {
       return res.status(404).json({ message: 'Itinerary not found or access denied' });
@@ -89,10 +106,12 @@ exports.createItinerary = async (req, res) => {
       endDate,
       destinations,
       travelGroup,
+      travelerCount,
       visibility,
-      days,
-      packingList,
-      totalEstimatedBudget
+      budget,
+      status,
+      settings,
+      days
     } = req.body;
 
     // Validate date range
@@ -100,24 +119,48 @@ exports.createItinerary = async (req, res) => {
       return res.status(400).json({ message: 'End date must be after start date' });
     }
 
+    // Calculate duration
+    const duration = Math.ceil((new Date(endDate) - new Date(startDate)) / (1000 * 60 * 60 * 24)) + 1;
+
     const itinerary = new Itinerary({
       title,
       description,
       user: req.userId,
       startDate,
       endDate,
+      duration,
       destinations: destinations || [],
       travelGroup,
+      travelerCount: travelerCount || { adults: 1, children: 0, infants: 0 },
       visibility: visibility || 'private',
+      budget: budget || {
+        totalEstimated: 0,
+        currency: 'USD',
+        breakdown: {
+          accommodation: 0,
+          transportation: 0,
+          food: 0,
+          activities: 0,
+          shopping: 0,
+          other: 0
+        }
+      },
+      status: status || 'planning',
+      settings: settings || {
+        autoCalculateDuration: true,
+        showWeather: true,
+        showBudget: true,
+        timeFormat: '12h'
+      },
       days: days || [],
-      packingList: packingList || [],
-      totalEstimatedBudget,
-      // Generate share token for public itineraries
       shareableLinkToken: visibility === 'public' ? require('crypto').randomBytes(16).toString('hex') : null
     });
 
     const savedItinerary = await itinerary.save();
-    await savedItinerary.populate('user', 'name email');
+    await savedItinerary.populate([
+      { path: 'user', select: 'username avatarUrl' },
+      { path: 'destinations.place', select: 'name type address coordinates images' }
+    ]);
 
     res.status(201).json(savedItinerary);
   } catch (error) {
@@ -136,51 +179,49 @@ exports.updateItinerary = async (req, res) => {
 
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
-      user: req.userId
+      $or: [
+        { user: req.userId },
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
+      ]
     });
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found' });
+      return res.status(404).json({ message: 'Itinerary not found or access denied' });
     }
 
-    const {
-      title,
-      description,
-      startDate,
-      endDate,
-      destinations,
-      travelGroup,
-      visibility,
-      days,
-      packingList,
-      totalEstimatedBudget,
-      totalActualSpent
-    } = req.body;
+    const updateFields = [
+      'title', 'description', 'startDate', 'endDate', 'destinations', 
+      'travelGroup', 'travelerCount', 'visibility', 'budget', 'status', 
+      'settings', 'days', 'packingList', 'expenses', 'coverImage'
+    ];
 
-    // Update fields if provided
-    if (title !== undefined) itinerary.title = title;
-    if (description !== undefined) itinerary.description = description;
-    if (startDate !== undefined) itinerary.startDate = startDate;
-    if (endDate !== undefined) itinerary.endDate = endDate;
-    if (destinations !== undefined) itinerary.destinations = destinations;
-    if (travelGroup !== undefined) itinerary.travelGroup = travelGroup;
-    if (visibility !== undefined) {
-      itinerary.visibility = visibility;
-      // Regenerate token if changing to public
-      if (visibility === 'public' && !itinerary.shareableLinkToken) {
-        itinerary.shareableLinkToken = require('crypto').randomBytes(16).toString('hex');
-      } else if (visibility !== 'public') {
-        itinerary.shareableLinkToken = null;
+    updateFields.forEach(field => {
+      if (req.body[field] !== undefined) {
+        itinerary[field] = req.body[field];
       }
+    });
+
+    // Update duration if dates changed
+    if (req.body.startDate || req.body.endDate) {
+      const start = req.body.startDate ? new Date(req.body.startDate) : itinerary.startDate;
+      const end = req.body.endDate ? new Date(req.body.endDate) : itinerary.endDate;
+      itinerary.duration = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
     }
-    if (days !== undefined) itinerary.days = days;
-    if (packingList !== undefined) itinerary.packingList = packingList;
-    if (totalEstimatedBudget !== undefined) itinerary.totalEstimatedBudget = totalEstimatedBudget;
-    if (totalActualSpent !== undefined) itinerary.totalActualSpent = totalActualSpent;
+
+    // Handle visibility changes
+    if (req.body.visibility === 'public' && !itinerary.shareableLinkToken) {
+      itinerary.shareableLinkToken = require('crypto').randomBytes(16).toString('hex');
+    } else if (req.body.visibility !== 'public') {
+      itinerary.shareableLinkToken = null;
+    }
 
     const updatedItinerary = await itinerary.save();
-    await updatedItinerary.populate('user', 'name email');
-    await updatedItinerary.populate('sharedWith', 'name email');
+    await updatedItinerary.populate([
+      { path: 'user', select: 'username avatarUrl' },
+      { path: 'collaborators.user', select: 'username avatarUrl' },
+      { path: 'destinations.place', select: 'name type address coordinates images' },
+      { path: 'days.activities.place', select: 'name type address coordinates images' }
+    ]);
 
     res.json(updatedItinerary);
   } catch (error) {
@@ -208,10 +249,10 @@ exports.deleteItinerary = async (req, res) => {
   }
 };
 
-// Share itinerary with other users
-exports.shareItinerary = async (req, res) => {
+// Add collaborator to itinerary
+exports.addCollaborator = async (req, res) => {
   try {
-    const { userIds } = req.body;
+    const { userId, role = 'viewer' } = req.body;
 
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
@@ -222,22 +263,33 @@ exports.shareItinerary = async (req, res) => {
       return res.status(404).json({ message: 'Itinerary not found' });
     }
 
-    // Add users to sharedWith array, avoiding duplicates
-    const uniqueUserIds = [...new Set([...itinerary.sharedWith.map(id => id.toString()), ...userIds])];
-    itinerary.sharedWith = uniqueUserIds;
+    // Check if user is already a collaborator
+    const existingCollaborator = itinerary.collaborators.find(
+      collab => collab.user.toString() === userId
+    );
+
+    if (existingCollaborator) {
+      return res.status(400).json({ message: 'User is already a collaborator' });
+    }
+
+    itinerary.collaborators.push({
+      user: userId,
+      role,
+      addedAt: new Date()
+    });
 
     const updatedItinerary = await itinerary.save();
-    await updatedItinerary.populate('sharedWith', 'name email');
+    await updatedItinerary.populate('collaborators.user', 'username avatarUrl');
 
     res.json(updatedItinerary);
   } catch (error) {
-    console.error('Error sharing itinerary:', error);
+    console.error('Error adding collaborator:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
 
-// Remove shared access
-exports.unshareItinerary = async (req, res) => {
+// Remove collaborator
+exports.removeCollaborator = async (req, res) => {
   try {
     const { userId } = req.body;
 
@@ -250,14 +302,14 @@ exports.unshareItinerary = async (req, res) => {
       return res.status(404).json({ message: 'Itinerary not found' });
     }
 
-    itinerary.sharedWith = itinerary.sharedWith.filter(id => id.toString() !== userId);
+    itinerary.collaborators = itinerary.collaborators.filter(
+      collab => collab.user.toString() !== userId
+    );
 
     const updatedItinerary = await itinerary.save();
-    await updatedItinerary.populate('sharedWith', 'name email');
-
     res.json(updatedItinerary);
   } catch (error) {
-    console.error('Error unsharing itinerary:', error);
+    console.error('Error removing collaborator:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
@@ -271,12 +323,17 @@ exports.getItineraryByToken = async (req, res) => {
       shareableLinkToken: token,
       visibility: 'public'
     })
-      .populate('user', 'name email profilePicture')
-      .populate('days.activities.placeId', 'name location images rating priceLevel');
+      .populate('user', 'username avatarUrl subscribersCount')
+      .populate('destinations.place', 'name type address coordinates images vibeRatings')
+      .populate('days.activities.place', 'name type address coordinates images openingHours pricing vibeRatings');
 
     if (!itinerary) {
       return res.status(404).json({ message: 'Itinerary not found or not publicly accessible' });
     }
+
+    // Increment view count
+    itinerary.views += 1;
+    await itinerary.save();
 
     res.json(itinerary);
   } catch (error) {
@@ -292,7 +349,7 @@ exports.duplicateItinerary = async (req, res) => {
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId },
+        { 'collaborators.user': req.userId },
         { visibility: 'public' }
       ]
     });
@@ -301,21 +358,28 @@ exports.duplicateItinerary = async (req, res) => {
       return res.status(404).json({ message: 'Itinerary not found or access denied' });
     }
 
-    // Create a deep copy without the _id and with updated dates
+    // Create a deep copy with updated ownership
     const newItinerary = new Itinerary({
       ...originalItinerary.toObject(),
       _id: undefined,
       title: `${originalItinerary.title} (Copy)`,
       user: req.userId,
-      sharedWith: [],
+      collaborators: [],
       shareableLinkToken: null,
       visibility: 'private',
+      status: 'planning',
+      views: 0,
+      likes: 0,
+      shares: 0,
       createdAt: new Date(),
       updatedAt: new Date()
     });
 
     const savedItinerary = await newItinerary.save();
-    await savedItinerary.populate('user', 'name email');
+    await savedItinerary.populate([
+      { path: 'user', select: 'username avatarUrl' },
+      { path: 'destinations.place', select: 'name type address coordinates images' }
+    ]);
 
     res.status(201).json(savedItinerary);
   } catch (error) {
@@ -329,16 +393,11 @@ exports.duplicateItinerary = async (req, res) => {
 // Add a new day to itinerary
 exports.addDay = async (req, res) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -346,7 +405,7 @@ exports.addDay = async (req, res) => {
       return res.status(404).json({ message: 'Itinerary not found or access denied' });
     }
 
-    const { date, title, notes } = req.body;
+    const { date, title, notes, location } = req.body;
 
     // Check if day with this date already exists
     const existingDay = itinerary.days.find(d =>
@@ -361,13 +420,16 @@ exports.addDay = async (req, res) => {
       date,
       title: title || `Day ${itinerary.days.length + 1}`,
       notes: notes || '',
-      activities: []
+      location: location || {},
+      activities: [],
+      transportation: []
     };
 
     itinerary.days.push(newDay);
     await itinerary.save();
 
-    res.status(201).json(newDay);
+    const addedDay = itinerary.days[itinerary.days.length - 1];
+    res.status(201).json(addedDay);
   } catch (error) {
     console.error('Error adding day:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
@@ -375,14 +437,13 @@ exports.addDay = async (req, res) => {
 };
 
 // Update a day in itinerary
-// Fix updateDay controller
 exports.updateDay = async (req, res) => {
   try {
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -391,23 +452,22 @@ exports.updateDay = async (req, res) => {
     }
 
     const dayId = req.params.dayId;
-
-    // FIX: Use Mongoose's subdocument id method
     const day = itinerary.days.id(dayId);
 
     if (!day) {
       return res.status(404).json({ message: 'Day not found' });
     }
 
-    const { date, title, notes } = req.body;
+    const { date, title, notes, location, estimatedBudget, dailySummary } = req.body;
 
-    // Update day fields
     if (date !== undefined) day.date = date;
     if (title !== undefined) day.title = title;
     if (notes !== undefined) day.notes = notes;
+    if (location !== undefined) day.location = location;
+    if (estimatedBudget !== undefined) day.estimatedBudget = estimatedBudget;
+    if (dailySummary !== undefined) day.dailySummary = dailySummary;
 
     await itinerary.save();
-
     res.json(day);
   } catch (error) {
     console.error('Error updating day:', error);
@@ -415,14 +475,14 @@ exports.updateDay = async (req, res) => {
   }
 };
 
-// Fix deleteDay controller
+// Delete day from itinerary
 exports.deleteDay = async (req, res) => {
   try {
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -431,15 +491,13 @@ exports.deleteDay = async (req, res) => {
     }
 
     const dayId = req.params.dayId;
-
-    // FIX: Use Mongoose's subdocument id method
     const day = itinerary.days.id(dayId);
 
     if (!day) {
       return res.status(404).json({ message: 'Day not found' });
     }
 
-    day.remove(); // Use remove() method for subdocuments
+    day.remove();
     await itinerary.save();
 
     res.json({ message: 'Day deleted successfully' });
@@ -448,82 +506,46 @@ exports.deleteDay = async (req, res) => {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
+
 // Reorder days in itinerary
-// In itinerary.controller.js - Fix reorderDays
-// In itinerary.controller.js - Fix reorderDays completely
 exports.reorderDays = async (req, res) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-
-    console.log("Reordering days for itinerary:", req.params.id);
-    console.log("Day IDs received:", req.body.dayIds);
-
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
     if (!itinerary) {
-      console.log("Itinerary not found or access denied");
       return res.status(404).json({ message: 'Itinerary not found or access denied' });
     }
 
     const { dayIds } = req.body;
-
-    console.log("Current days in itinerary:", itinerary.days.map(d => d._id.toString()));
 
     // Verify all day IDs belong to this itinerary
     const validDayIds = itinerary.days.map(day => day._id.toString());
     const invalidDayIds = dayIds.filter(id => !validDayIds.includes(id));
 
     if (invalidDayIds.length > 0) {
-      console.log("Invalid day IDs:", invalidDayIds);
       return res.status(400).json({
         message: 'Invalid day IDs provided',
         invalidDayIds
       });
     }
 
-    // Create a map for quick lookup
+    // Reorder days
     const dayMap = new Map();
     itinerary.days.forEach(day => {
       dayMap.set(day._id.toString(), day);
     });
 
-    // Reorder days based on the provided order
-    const reorderedDays = dayIds.map(id => {
-      const day = dayMap.get(id);
-      if (!day) {
-        console.log("Day not found in map:", id);
-      }
-      return day;
-    }).filter(day => day !== undefined);
-
-    console.log("Reordered days count:", reorderedDays.length);
-
-    if (reorderedDays.length !== dayIds.length) {
-      return res.status(400).json({
-        message: 'Some days could not be found',
-        expected: dayIds.length,
-        found: reorderedDays.length
-      });
-    }
-
-    // Update the days array
+    const reorderedDays = dayIds.map(id => dayMap.get(id)).filter(day => day);
     itinerary.days = reorderedDays;
-
-    // Mark as modified
-    itinerary.markModified('days');
 
     await itinerary.save();
 
-    console.log("Days reordered successfully");
     res.json({
       message: 'Days reordered successfully',
       days: itinerary.days.map(d => ({ id: d._id, title: d.title }))
@@ -537,14 +559,13 @@ exports.reorderDays = async (req, res) => {
 // ACTIVITY MANAGEMENT CONTROLLERS
 
 // Add activity to a day
-// Fix addActivity controller
 exports.addActivity = async (req, res) => {
   try {
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -553,8 +574,6 @@ exports.addActivity = async (req, res) => {
     }
 
     const dayId = req.params.dayId;
-
-    // FIX: Use Mongoose's subdocument id method
     const day = itinerary.days.id(dayId);
 
     if (!day) {
@@ -562,34 +581,52 @@ exports.addActivity = async (req, res) => {
     }
 
     const {
+      place,
       customPlaceName,
-      placeId,
+      customPlaceDetails,
       startTime,
       endTime,
+      title,
+      description,
+      category,
       notes,
       transportation,
       estimatedCost,
       bookingInfo,
-      status
+      status,
+      priority,
+      weatherDependent,
+      indoorActivity
     } = req.body;
 
     const newActivity = {
+      place,
       customPlaceName,
-      placeId,
+      customPlaceDetails,
       startTime,
       endTime,
+      title: title || customPlaceName || (place ? 'Activity' : 'Custom Activity'),
+      description,
+      category: category || 'sightseeing',
       notes,
       transportation: transportation || { mode: '', duration: '' },
       estimatedCost: estimatedCost || 0,
       bookingInfo,
       status: status || 'planned',
-      order: day.activities.length
+      priority: priority || 'must-do',
+      order: day.activities.length,
+      weatherDependent: weatherDependent || false,
+      indoorActivity: indoorActivity || false
     };
 
     day.activities.push(newActivity);
     await itinerary.save();
 
-    // Get the newly added activity
+    // Populate the newly added activity if it has a place
+    if (place) {
+      await itinerary.populate('days.activities.place', 'name type address coordinates images');
+    }
+
     const addedActivity = day.activities[day.activities.length - 1];
     res.status(201).json(addedActivity);
   } catch (error) {
@@ -598,14 +635,14 @@ exports.addActivity = async (req, res) => {
   }
 };
 
-// Fix updateActivity controller
+// Update activity in a day
 exports.updateActivity = async (req, res) => {
   try {
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -616,7 +653,6 @@ exports.updateActivity = async (req, res) => {
     const dayId = req.params.dayId;
     const activityId = req.params.activityId;
 
-    // FIX: Use Mongoose's subdocument id method
     const day = itinerary.days.id(dayId);
     if (!day) {
       return res.status(404).json({ message: 'Day not found' });
@@ -627,30 +663,24 @@ exports.updateActivity = async (req, res) => {
       return res.status(404).json({ message: 'Activity not found' });
     }
 
-    const {
-      customPlaceName,
-      placeId,
-      startTime,
-      endTime,
-      notes,
-      transportation,
-      estimatedCost,
-      bookingInfo,
-      status
-    } = req.body;
+    const updateFields = [
+      'place', 'customPlaceName', 'customPlaceDetails', 'startTime', 'endTime',
+      'title', 'description', 'category', 'notes', 'transportation', 
+      'estimatedCost', 'bookingInfo', 'status', 'priority', 'weatherDependent', 'indoorActivity'
+    ];
 
-    // Update activity fields
-    if (customPlaceName !== undefined) activity.customPlaceName = customPlaceName;
-    if (placeId !== undefined) activity.placeId = placeId;
-    if (startTime !== undefined) activity.startTime = startTime;
-    if (endTime !== undefined) activity.endTime = endTime;
-    if (notes !== undefined) activity.notes = notes;
-    if (transportation !== undefined) activity.transportation = transportation;
-    if (estimatedCost !== undefined) activity.estimatedCost = estimatedCost;
-    if (bookingInfo !== undefined) activity.bookingInfo = bookingInfo;
-    if (status !== undefined) activity.status = status;
+    updateFields.forEach(field => {
+      if (req.body[field] !== undefined) {
+        activity[field] = req.body[field];
+      }
+    });
 
     await itinerary.save();
+
+    // Repopulate if place was updated
+    if (req.body.place) {
+      await itinerary.populate('days.activities.place', 'name type address coordinates images');
+    }
 
     res.json(activity);
   } catch (error) {
@@ -659,14 +689,14 @@ exports.updateActivity = async (req, res) => {
   }
 };
 
-// Fix deleteActivity controller
+// Delete activity from a day
 exports.deleteActivity = async (req, res) => {
   try {
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -677,7 +707,6 @@ exports.deleteActivity = async (req, res) => {
     const dayId = req.params.dayId;
     const activityId = req.params.activityId;
 
-    // FIX: Use Mongoose's subdocument id method
     const day = itinerary.days.id(dayId);
     if (!day) {
       return res.status(404).json({ message: 'Day not found' });
@@ -688,7 +717,7 @@ exports.deleteActivity = async (req, res) => {
       return res.status(404).json({ message: 'Activity not found' });
     }
 
-    activity.remove(); // Use remove() method for subdocuments
+    activity.remove();
     await itinerary.save();
 
     res.json({ message: 'Activity deleted successfully' });
@@ -697,20 +726,15 @@ exports.deleteActivity = async (req, res) => {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
+
 // Reorder activities in a day
-// In itinerary.controller.js - Fix reorderActivities
 exports.reorderActivities = async (req, res) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -719,9 +743,7 @@ exports.reorderActivities = async (req, res) => {
     }
 
     const dayId = req.params.dayId;
-
-    // FIX: Use toString() for proper comparison
-    const day = itinerary.days.id(dayId); // Use Mongoose's subdocument id method
+    const day = itinerary.days.id(dayId);
 
     if (!day) {
       return res.status(404).json({ message: 'Day not found' });
@@ -737,12 +759,15 @@ exports.reorderActivities = async (req, res) => {
       return res.status(400).json({ message: 'Invalid activity IDs provided' });
     }
 
-    // Reorder activities based on the provided order
-    const reorderedActivities = activityIds.map(id =>
-      day.activities.find(activity => activity._id.toString() === id)
-    ).filter(activity => activity !== undefined);
+    // Reorder activities
+    const activityMap = new Map();
+    day.activities.forEach(activity => {
+      activityMap.set(activity._id.toString(), activity);
+    });
 
-    // Update order property and set the activities
+    const reorderedActivities = activityIds.map(id => activityMap.get(id)).filter(activity => activity);
+    
+    // Update order property
     reorderedActivities.forEach((activity, index) => {
       activity.order = index;
     });
@@ -750,27 +775,26 @@ exports.reorderActivities = async (req, res) => {
     day.activities = reorderedActivities;
     await itinerary.save();
 
-    res.json({ message: 'Activities reordered successfully', activities: day.activities });
+    res.json({ 
+      message: 'Activities reordered successfully', 
+      activities: day.activities 
+    });
   } catch (error) {
     console.error('Error reordering activities:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
+
 // PACKING LIST CONTROLLERS
 
 // Add packing item to itinerary
 exports.addPackingItem = async (req, res) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-
     const itinerary = await Itinerary.findOne({
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -778,19 +802,22 @@ exports.addPackingItem = async (req, res) => {
       return res.status(404).json({ message: 'Itinerary not found or access denied' });
     }
 
-    const { item, category, quantity } = req.body;
+    const { item, category, quantity, important, notes } = req.body;
 
     const newItem = {
       item,
-      category: category || 'Other',
+      category: category || 'other',
       quantity: quantity || 1,
+      important: important || false,
+      notes: notes || '',
       isPacked: false
     };
 
     itinerary.packingList.push(newItem);
     await itinerary.save();
 
-    res.status(201).json(newItem);
+    const addedItem = itinerary.packingList[itinerary.packingList.length - 1];
+    res.status(201).json(addedItem);
   } catch (error) {
     console.error('Error adding packing item:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
@@ -804,7 +831,7 @@ exports.updatePackingItem = async (req, res) => {
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -813,23 +840,23 @@ exports.updatePackingItem = async (req, res) => {
     }
 
     const itemId = req.params.itemId;
-    const itemIndex = itinerary.packingList.findIndex(item => item._id.toString() === itemId);
+    const item = itinerary.packingList.id(itemId);
 
-    if (itemIndex === -1) {
+    if (!item) {
       return res.status(404).json({ message: 'Packing item not found' });
     }
 
-    const { item, category, quantity, isPacked } = req.body;
+    const { item: name, category, quantity, isPacked, important, notes } = req.body;
 
-    // Update item fields
-    if (item !== undefined) itinerary.packingList[itemIndex].item = item;
-    if (category !== undefined) itinerary.packingList[itemIndex].category = category;
-    if (quantity !== undefined) itinerary.packingList[itemIndex].quantity = quantity;
-    if (isPacked !== undefined) itinerary.packingList[itemIndex].isPacked = isPacked;
+    if (name !== undefined) item.item = name;
+    if (category !== undefined) item.category = category;
+    if (quantity !== undefined) item.quantity = quantity;
+    if (isPacked !== undefined) item.isPacked = isPacked;
+    if (important !== undefined) item.important = important;
+    if (notes !== undefined) item.notes = notes;
 
     await itinerary.save();
-
-    res.json(itinerary.packingList[itemIndex]);
+    res.json(item);
   } catch (error) {
     console.error('Error updating packing item:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
@@ -843,7 +870,7 @@ exports.deletePackingItem = async (req, res) => {
       _id: req.params.id,
       $or: [
         { user: req.userId },
-        { sharedWith: req.userId }
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
       ]
     });
 
@@ -852,18 +879,146 @@ exports.deletePackingItem = async (req, res) => {
     }
 
     const itemId = req.params.itemId;
-    const itemIndex = itinerary.packingList.findIndex(item => item._id.toString() === itemId);
+    const item = itinerary.packingList.id(itemId);
 
-    if (itemIndex === -1) {
+    if (!item) {
       return res.status(404).json({ message: 'Packing item not found' });
     }
 
-    itinerary.packingList.splice(itemIndex, 1);
+    item.remove();
     await itinerary.save();
 
     res.json({ message: 'Packing item deleted successfully' });
   } catch (error) {
     console.error('Error deleting packing item:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// EXPENSE MANAGEMENT CONTROLLERS
+
+// Add expense to itinerary
+exports.addExpense = async (req, res) => {
+  try {
+    const itinerary = await Itinerary.findOne({
+      _id: req.params.id,
+      $or: [
+        { user: req.userId },
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
+      ]
+    });
+
+    if (!itinerary) {
+      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+    }
+
+    const { category, description, amount, currency, date, paidBy, splitBetween } = req.body;
+
+    const newExpense = {
+      category,
+      description,
+      amount,
+      currency: currency || 'USD',
+      date: date || new Date(),
+      paidBy: paidBy || req.userId,
+      splitBetween: splitBetween || []
+    };
+
+    itinerary.expenses.push(newExpense);
+    
+    // Update total actual spent
+    itinerary.budget.totalActual = (itinerary.budget.totalActual || 0) + amount;
+    
+    await itinerary.save();
+
+    const addedExpense = itinerary.expenses[itinerary.expenses.length - 1];
+    res.status(201).json(addedExpense);
+  } catch (error) {
+    console.error('Error adding expense:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// Update expense
+exports.updateExpense = async (req, res) => {
+  try {
+    const itinerary = await Itinerary.findOne({
+      _id: req.params.id,
+      $or: [
+        { user: req.userId },
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
+      ]
+    });
+
+    if (!itinerary) {
+      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+    }
+
+    const expenseId = req.params.expenseId;
+    const expense = itinerary.expenses.id(expenseId);
+
+    if (!expense) {
+      return res.status(404).json({ message: 'Expense not found' });
+    }
+
+    const oldAmount = expense.amount;
+
+    const { category, description, amount, currency, date, paidBy, splitBetween } = req.body;
+
+    if (category !== undefined) expense.category = category;
+    if (description !== undefined) expense.description = description;
+    if (amount !== undefined) expense.amount = amount;
+    if (currency !== undefined) expense.currency = currency;
+    if (date !== undefined) expense.date = date;
+    if (paidBy !== undefined) expense.paidBy = paidBy;
+    if (splitBetween !== undefined) expense.splitBetween = splitBetween;
+
+    // Update total actual spent
+    if (amount !== undefined) {
+      itinerary.budget.totalActual = (itinerary.budget.totalActual || 0) - oldAmount + amount;
+    }
+
+    await itinerary.save();
+    res.json(expense);
+  } catch (error) {
+    console.error('Error updating expense:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// Delete expense
+exports.deleteExpense = async (req, res) => {
+  try {
+    const itinerary = await Itinerary.findOne({
+      _id: req.params.id,
+      $or: [
+        { user: req.userId },
+        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
+      ]
+    });
+
+    if (!itinerary) {
+      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+    }
+
+    const expenseId = req.params.expenseId;
+    const expense = itinerary.expenses.id(expenseId);
+
+    if (!expense) {
+      return res.status(404).json({ message: 'Expense not found' });
+    }
+
+    const amount = expense.amount;
+    expense.remove();
+    
+    // Update total actual spent
+    itinerary.budget.totalActual = (itinerary.budget.totalActual || 0) - amount;
+    
+    await itinerary.save();
+
+    res.json({ message: 'Expense deleted successfully' });
+  } catch (error) {
+    console.error('Error deleting expense:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };

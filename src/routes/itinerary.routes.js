@@ -1,3 +1,4 @@
+// routes/itinerary.routes.js
 const express = require('express');
 const router = express.Router();
 const itineraryController = require('../controllers/itinerary.controller');
@@ -24,10 +25,10 @@ const collaboratorValidation = [
 
 const activityValidation = [
   body('place').optional().isMongoId().withMessage('Invalid place ID'),
-  body('customPlaceName').optional().isLength({ max: 100 }).withMessage('Custom place name too long'),
+  body('customPlace.name').optional().isLength({ max: 100 }).withMessage('Custom place name too long'),
   body('startTime').optional().matches(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).withMessage('Invalid start time format (HH:MM)'),
   body('endTime').optional().matches(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).withMessage('Invalid end time format (HH:MM)'),
-  body('category').optional().isIn(['accommodation', 'dining', 'sightseeing', 'activity', 'shopping', 'transport', 'relaxation', 'other']).withMessage('Invalid category'),
+  body('category').optional().isIn(['accommodation', 'dining', 'sightseeing', 'activity', 'shopping', 'transport', 'other']).withMessage('Invalid category'),
   body('status').optional().isIn(['planned', 'booked', 'confirmed', 'completed', 'cancelled']).withMessage('Invalid status'),
   body('priority').optional().isIn(['must-do', 'nice-to-have', 'optional']).withMessage('Invalid priority')
 ];
@@ -40,7 +41,7 @@ const expenseValidation = [
   body('date').optional().isISO8601().withMessage('Valid date required')
 ];
 
-// All routes require authentication
+// All routes require authentication except public routes
 router.use(auth);
 
 // GET /api/itineraries - Get user's itineraries with filtering
@@ -83,8 +84,6 @@ router.delete('/:id',
 );
 
 // COLLABORATOR ROUTES
-
-// POST /api/itineraries/:id/collaborators - Add collaborator
 router.post('/:id/collaborators',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -93,7 +92,6 @@ router.post('/:id/collaborators',
   itineraryController.addCollaborator
 );
 
-// DELETE /api/itineraries/:id/collaborators - Remove collaborator
 router.delete('/:id/collaborators',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -102,7 +100,7 @@ router.delete('/:id/collaborators',
   itineraryController.removeCollaborator
 );
 
-// POST /api/itineraries/:id/duplicate - Duplicate itinerary
+// DUPLICATE ROUTE
 router.post('/:id/duplicate',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID')
@@ -110,18 +108,24 @@ router.post('/:id/duplicate',
   itineraryController.duplicateItinerary
 );
 
-// Public route (no auth required)
-// GET /api/itineraries/public/:token - Get itinerary by share token
-router.get('/public/:token',
+// VIDEO ROUTES
+router.post('/:id/videos',
   [
-    param('token').isLength({ min: 32 }).withMessage('Invalid share token')
+    param('id').isMongoId().withMessage('Invalid itinerary ID'),
+    body('videoId').isMongoId().withMessage('Invalid video ID')
   ],
-  itineraryController.getItineraryByToken
+  itineraryController.addVideo
+);
+
+router.delete('/:id/videos',
+  [
+    param('id').isMongoId().withMessage('Invalid itinerary ID'),
+    body('videoId').isMongoId().withMessage('Invalid video ID')
+  ],
+  itineraryController.removeVideo
 );
 
 // DAY MANAGEMENT ROUTES
-
-// POST /api/itineraries/:id/days - Add a new day
 router.post('/:id/days',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -131,27 +135,7 @@ router.post('/:id/days',
   itineraryController.addDay
 );
 
-// PUT /api/itineraries/:id/days/:dayId - Update a day
-router.put('/:id/days/:dayId',
-  [
-    param('id').isMongoId().withMessage('Invalid itinerary ID'),
-    param('dayId').isMongoId().withMessage('Invalid day ID')
-  ],
-  itineraryController.updateDay
-);
 
-// DELETE /api/itineraries/:id/days/:dayId - Delete a day
-router.delete('/:id/days/:dayId',
-  [
-    param('id').isMongoId().withMessage('Invalid itinerary ID'),
-    param('dayId').isMongoId().withMessage('Invalid day ID')
-  ],
-  itineraryController.deleteDay
-);
-
-// CRITICAL: These specific routes must come before general routes to avoid conflicts
-
-// PUT /api/itineraries/:id/days/reorder - Reorder days
 router.put('/:id/days/reorder',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -160,41 +144,6 @@ router.put('/:id/days/reorder',
   ],
   itineraryController.reorderDays
 );
-
-// ACTIVITY MANAGEMENT ROUTES
-
-// POST /api/itineraries/:id/days/:dayId/activities - Add activity
-router.post('/:id/days/:dayId/activities',
-  [
-    param('id').isMongoId().withMessage('Invalid itinerary ID'),
-    param('dayId').isMongoId().withMessage('Invalid day ID'),
-    ...activityValidation
-  ],
-  itineraryController.addActivity
-);
-
-// PUT /api/itineraries/:id/days/:dayId/activities/:activityId - Update activity
-router.put('/:id/days/:dayId/activities/:activityId',
-  [
-    param('id').isMongoId().withMessage('Invalid itinerary ID'),
-    param('dayId').isMongoId().withMessage('Invalid day ID'),
-    param('activityId').isMongoId().withMessage('Invalid activity ID'),
-    ...activityValidation
-  ],
-  itineraryController.updateActivity
-);
-
-// DELETE /api/itineraries/:id/days/:dayId/activities/:activityId - Delete activity
-router.delete('/:id/days/:dayId/activities/:activityId',
-  [
-    param('id').isMongoId().withMessage('Invalid itinerary ID'),
-    param('dayId').isMongoId().withMessage('Invalid day ID'),
-    param('activityId').isMongoId().withMessage('Invalid activity ID')
-  ],
-  itineraryController.deleteActivity
-);
-
-// PUT /api/itineraries/:id/days/:dayId/activities/reorder - Reorder activities
 router.put('/:id/days/:dayId/activities/reorder',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -205,9 +154,59 @@ router.put('/:id/days/:dayId/activities/reorder',
   itineraryController.reorderActivities
 );
 
-// PACKING LIST ROUTES
+router.put('/:id/days/:dayId',
+  [
+    param('id').isMongoId().withMessage('Invalid itinerary ID'),
+    param('dayId').isMongoId().withMessage('Invalid day ID')
+  ],
+  itineraryController.updateDay
+);
 
-// POST /api/itineraries/:id/packing - Add packing item
+
+
+
+router.delete('/:id/days/:dayId',
+  [
+    param('id').isMongoId().withMessage('Invalid itinerary ID'),
+    param('dayId').isMongoId().withMessage('Invalid day ID')
+  ],
+  itineraryController.deleteDay
+);
+
+
+
+// ACTIVITY MANAGEMENT ROUTES
+router.post('/:id/days/:dayId/activities',
+  [
+    param('id').isMongoId().withMessage('Invalid itinerary ID'),
+    param('dayId').isMongoId().withMessage('Invalid day ID'),
+    ...activityValidation
+  ],
+  itineraryController.addActivity
+);
+
+router.put('/:id/days/:dayId/activities/:activityId',
+  [
+    param('id').isMongoId().withMessage('Invalid itinerary ID'),
+    param('dayId').isMongoId().withMessage('Invalid day ID'),
+    param('activityId').isMongoId().withMessage('Invalid activity ID'),
+    ...activityValidation
+  ],
+  itineraryController.updateActivity
+);
+
+router.delete('/:id/days/:dayId/activities/:activityId',
+  [
+    param('id').isMongoId().withMessage('Invalid itinerary ID'),
+    param('dayId').isMongoId().withMessage('Invalid day ID'),
+    param('activityId').isMongoId().withMessage('Invalid activity ID')
+  ],
+  itineraryController.deleteActivity
+);
+
+
+
+// PACKING LIST ROUTES
 router.post('/:id/packing',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -218,7 +217,6 @@ router.post('/:id/packing',
   itineraryController.addPackingItem
 );
 
-// PUT /api/itineraries/:id/packing/:itemId - Update packing item
 router.put('/:id/packing/:itemId',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -227,7 +225,6 @@ router.put('/:id/packing/:itemId',
   itineraryController.updatePackingItem
 );
 
-// DELETE /api/itineraries/:id/packing/:itemId - Delete packing item
 router.delete('/:id/packing/:itemId',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -237,8 +234,6 @@ router.delete('/:id/packing/:itemId',
 );
 
 // EXPENSE MANAGEMENT ROUTES
-
-// POST /api/itineraries/:id/expenses - Add expense
 router.post('/:id/expenses',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -247,7 +242,6 @@ router.post('/:id/expenses',
   itineraryController.addExpense
 );
 
-// PUT /api/itineraries/:id/expenses/:expenseId - Update expense
 router.put('/:id/expenses/:expenseId',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
@@ -257,13 +251,20 @@ router.put('/:id/expenses/:expenseId',
   itineraryController.updateExpense
 );
 
-// DELETE /api/itineraries/:id/expenses/:expenseId - Delete expense
 router.delete('/:id/expenses/:expenseId',
   [
     param('id').isMongoId().withMessage('Invalid itinerary ID'),
     param('expenseId').isMongoId().withMessage('Invalid expense ID')
   ],
   itineraryController.deleteExpense
+);
+
+// PUBLIC ROUTES (no auth required)
+router.get('/public/:token',
+  [
+    param('token').isLength({ min: 32 }).withMessage('Invalid share token')
+  ],
+  itineraryController.getItineraryByToken
 );
 
 module.exports = router;

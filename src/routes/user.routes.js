@@ -16,7 +16,8 @@ const {
   getSocialLinks,
   updateSocialLinks,
   addCustomLink,
-  removeCustomLink      // Add this
+  removeCustomLink,
+  searchUsersAutoComplete      // Add this
 } = require("../controllers/user.controller");
 
 const { uploadImages, uploadSingle, handleUploadError } = require("../middlewares/uploadMiddleware");
@@ -36,9 +37,12 @@ router.get("/trail/:identifier", getUserTrail);
 //TODO: Make the public route functionality properly across whole backend to ensure the proper and secure guest/No auth borwsing!!!!
 router.get("/:id/uploaded-videos", getUserUploadedVideos); // Public: get any user's videos - Now private
 
+
 // Video routes
 router.get("/uploaded-videos/my-videos", getMyUploadedVideos); // Current user's videos
 
+//Search Users Auto Complete
+router.get("/search/autocomplete", searchUsersAutoComplete);
 // Update profile with image upload support
 router.put("/profile", uploadImages, handleUploadError, updateCurrentUserProfile);
 

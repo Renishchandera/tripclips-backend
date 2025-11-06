@@ -543,3 +543,29 @@ exports.removeCustomLink = async (req, res, next) => {
     next(err);
   }
 };
+
+//GET /api/users/search/autocomplete
+exports.searchUsersAutoComplete = async (req, res) => {
+  try {
+    const { query, limit = 10 } = req.query;
+    
+    if (!query || query.length < 2) {
+      return res.json({ places: [] });
+    }
+
+    const users = await User.find({
+      $or: [
+        { username: { $regex: query, $options: 'i' } },
+      ]
+    })
+    .select('displayName username subscribersCount')
+    .limit(parseInt(limit));
+
+    // Format the response for autocomplete
+
+    res.json({ users});
+  } catch (error) {
+    console.error('Error in user autocomplete:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};

@@ -1,5 +1,30 @@
+// controllers/itinerary.controller.js
 const Itinerary = require('../models/Itinerary');
 const { validationResult } = require('express-validator');
+
+// Helper function to check itinerary access
+const checkItineraryAccess = async (itineraryId, userId) => {
+  const itinerary = await Itinerary.findOne({
+    _id: itineraryId,
+    $or: [
+      { user: userId },
+      { 'collaborators.user': userId },
+    ]
+  });
+  return itinerary;
+};
+
+// Helper function to check edit permissions
+const checkEditPermissions = async (itineraryId, userId) => {
+  const itinerary = await Itinerary.findOne({
+    _id: itineraryId,
+    $or: [
+      { user: userId },
+      { 'collaborators.user': userId, 'collaborators.role': 'editor' }
+    ]
+  });
+  return itinerary;
+};
 
 // Get all itineraries for a user
 exports.getUserItineraries = async (req, res) => {
@@ -7,9 +32,15 @@ exports.getUserItineraries = async (req, res) => {
     const { page = 1, limit = 10, status, search } = req.query;
     const skip = (page - 1) * limit;
 
-    // Build query based on filters
-    let query = { user: req.userId };
+    // Build query based on user access
+    let query = {
+      $or: [
+        { user: req.userId },
+        { 'collaborators.user': req.userId },
+      ]
+    };
 
+    // Status filtering
     if (status && status !== 'all') {
       const now = new Date();
       switch (status) {
@@ -18,33 +49,34 @@ exports.getUserItineraries = async (req, res) => {
           break;
         case 'upcoming':
           query.status = 'upcoming';
-          query.startDate = { $gt: now };
           break;
         case 'in-progress':
           query.status = 'in-progress';
-          query.startDate = { $lte: now };
-          query.endDate = { $gte: now };
           break;
         case 'completed':
           query.status = 'completed';
-          query.endDate = { $lt: now };
           break;
       }
     }
 
+    // Search functionality
     if (search) {
-      query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { 'destinations.customDestination': { $regex: search, $options: 'i' } }
+      query.$and = [
+        query,
+        {
+          $or: [
+            { title: { $regex: search, $options: 'i' } },
+            { description: { $regex: search, $options: 'i' } },
+            { 'destinations.customDestination': { $regex: search, $options: 'i' } }
+          ]
+        }
       ];
     }
 
     const itineraries = await Itinerary.find(query)
       .populate('user', 'username avatarUrl')
       .populate('collaborators.user', 'username avatarUrl')
-      .populate('destinations.place', 'name type address coordinates images')
-      .populate('referencedPlaces', 'name type images')
+      .populate('destinations.place', 'name type address')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
@@ -66,22 +98,25 @@ exports.getUserItineraries = async (req, res) => {
 // Get single itinerary by ID
 exports.getItineraryById = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId },
-        { visibility: 'public' }
-      ]
-    })
-      .populate('user', 'username avatarUrl subscribersCount')
-      .populate('collaborators.user', 'username avatarUrl')
-      .populate('destinations.place', 'name type address coordinates images vibeRatings')
-      .populate('days.activities.place', 'name type address coordinates images openingHours pricing vibeRatings')
-      .populate('referencedPlaces', 'name type images coordinates');
+    const itinerary = await checkItineraryAccess(req.params.id, req.userId);
 
     if (!itinerary) {
       return res.status(404).json({ message: 'Itinerary not found or access denied' });
+    }
+
+    // Populate all necessary fields
+    await itinerary.populate([
+      { path: 'user', select: 'username avatarUrl subscribersCount' },
+      { path: 'collaborators.user', select: 'username avatarUrl' },
+      { path: 'destinations.place', select: 'name type address' },
+      { path: 'days.activities.place', select: 'name type address coordinates images' },
+      { path: 'linkedVideos.video', select: 'title thumbnailUrl duration' }
+    ]);
+
+    // Increment view count if not the owner
+    if (itinerary.user._id.toString() !== req.userId) {
+      itinerary.views += 1;
+      await itinerary.save();
     }
 
     res.json(itinerary);
@@ -104,14 +139,13 @@ exports.createItinerary = async (req, res) => {
       description,
       startDate,
       endDate,
-      destinations,
+      destinations = [],
       travelGroup,
       travelerCount,
-      visibility,
+      visibility = 'private',
       budget,
-      status,
-      settings,
-      days
+      collaborators = [],
+      days = []
     } = req.body;
 
     // Validate date range
@@ -129,10 +163,14 @@ exports.createItinerary = async (req, res) => {
       startDate,
       endDate,
       duration,
-      destinations: destinations || [],
+      destinations: destinations.map((dest, index) => ({
+        place: dest.place || null,
+        customDestination: dest.customDestination || null,
+        order: index
+      })),
       travelGroup,
       travelerCount: travelerCount || { adults: 1, children: 0, infants: 0 },
-      visibility: visibility || 'private',
+      visibility,
       budget: budget || {
         totalEstimated: 0,
         currency: 'USD',
@@ -145,21 +183,24 @@ exports.createItinerary = async (req, res) => {
           other: 0
         }
       },
-      status: status || 'planning',
-      settings: settings || {
-        autoCalculateDuration: true,
-        showWeather: true,
-        showBudget: true,
-        timeFormat: '12h'
-      },
-      days: days || [],
-      shareableLinkToken: visibility === 'public' ? require('crypto').randomBytes(16).toString('hex') : null
+      collaborators: collaborators.map(collab => ({
+        user: collab.user,
+        role: collab.role || 'viewer'
+      })),
+      days: days.length > 0 ? days : Array.from({ length: duration }, (_, i) => ({
+        date: new Date(new Date(startDate).setDate(new Date(startDate).getDate() + i)),
+        title: `Day ${i + 1}`,
+        notes: '',
+        activities: [],
+        transportation: []
+      }))
     });
 
     const savedItinerary = await itinerary.save();
     await savedItinerary.populate([
       { path: 'user', select: 'username avatarUrl' },
-      { path: 'destinations.place', select: 'name type address coordinates images' }
+      { path: 'collaborators.user', select: 'username avatarUrl' },
+      { path: 'destinations.place', select: 'name type address images' }
     ]);
 
     res.status(201).json(savedItinerary);
@@ -177,22 +218,16 @@ exports.updateItinerary = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const updateFields = [
       'title', 'description', 'startDate', 'endDate', 'destinations', 
       'travelGroup', 'travelerCount', 'visibility', 'budget', 'status', 
-      'settings', 'days', 'packingList', 'expenses', 'coverImage'
+      'settings', 'coverImage'
     ];
 
     updateFields.forEach(field => {
@@ -201,26 +236,20 @@ exports.updateItinerary = async (req, res) => {
       }
     });
 
-    // Update duration if dates changed
-    if (req.body.startDate || req.body.endDate) {
-      const start = req.body.startDate ? new Date(req.body.startDate) : itinerary.startDate;
-      const end = req.body.endDate ? new Date(req.body.endDate) : itinerary.endDate;
-      itinerary.duration = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
-    }
-
-    // Handle visibility changes
-    if (req.body.visibility === 'public' && !itinerary.shareableLinkToken) {
-      itinerary.shareableLinkToken = require('crypto').randomBytes(16).toString('hex');
-    } else if (req.body.visibility !== 'public') {
-      itinerary.shareableLinkToken = null;
+    // Handle destinations order
+    if (req.body.destinations) {
+      itinerary.destinations = req.body.destinations.map((dest, index) => ({
+        place: dest.place || null,
+        customDestination: dest.customDestination || null,
+        order: index
+      }));
     }
 
     const updatedItinerary = await itinerary.save();
     await updatedItinerary.populate([
       { path: 'user', select: 'username avatarUrl' },
       { path: 'collaborators.user', select: 'username avatarUrl' },
-      { path: 'destinations.place', select: 'name type address coordinates images' },
-      { path: 'days.activities.place', select: 'name type address coordinates images' }
+      { path: 'destinations.place', select: 'name type address images' }
     ]);
 
     res.json(updatedItinerary);
@@ -239,7 +268,7 @@ exports.deleteItinerary = async (req, res) => {
     });
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found' });
+      return res.status(404).json({ message: 'Itinerary not found or delete access denied' });
     }
 
     res.json({ message: 'Itinerary deleted successfully' });
@@ -260,7 +289,7 @@ exports.addCollaborator = async (req, res) => {
     });
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found' });
+      return res.status(404).json({ message: 'Itinerary not found or access denied' });
     }
 
     // Check if user is already a collaborator
@@ -270,6 +299,11 @@ exports.addCollaborator = async (req, res) => {
 
     if (existingCollaborator) {
       return res.status(400).json({ message: 'User is already a collaborator' });
+    }
+
+    // Cannot add yourself as collaborator
+    if (userId === req.userId) {
+      return res.status(400).json({ message: 'Cannot add yourself as collaborator' });
     }
 
     itinerary.collaborators.push({
@@ -299,7 +333,7 @@ exports.removeCollaborator = async (req, res) => {
     });
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found' });
+      return res.status(404).json({ message: 'Itinerary not found or access denied' });
     }
 
     itinerary.collaborators = itinerary.collaborators.filter(
@@ -324,8 +358,9 @@ exports.getItineraryByToken = async (req, res) => {
       visibility: 'public'
     })
       .populate('user', 'username avatarUrl subscribersCount')
-      .populate('destinations.place', 'name type address coordinates images vibeRatings')
-      .populate('days.activities.place', 'name type address coordinates images openingHours pricing vibeRatings');
+      .populate('destinations.place', 'name type address coordinates images')
+      .populate('days.activities.place', 'name type address coordinates images')
+      .populate('linkedVideos.video', 'title thumbnailUrl duration');
 
     if (!itinerary) {
       return res.status(404).json({ message: 'Itinerary not found or not publicly accessible' });
@@ -345,14 +380,7 @@ exports.getItineraryByToken = async (req, res) => {
 // Duplicate itinerary
 exports.duplicateItinerary = async (req, res) => {
   try {
-    const originalItinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId },
-        { visibility: 'public' }
-      ]
-    });
+    const originalItinerary = await checkItineraryAccess(req.params.id, req.userId);
 
     if (!originalItinerary) {
       return res.status(404).json({ message: 'Itinerary not found or access denied' });
@@ -372,13 +400,21 @@ exports.duplicateItinerary = async (req, res) => {
       likes: 0,
       shares: 0,
       createdAt: new Date(),
-      updatedAt: new Date()
+      updatedAt: new Date(),
+      days: originalItinerary.days.map(day => ({
+        ...day.toObject(),
+        _id: undefined,
+        activities: day.activities.map(activity => ({
+          ...activity.toObject(),
+          _id: undefined
+        }))
+      }))
     });
 
     const savedItinerary = await newItinerary.save();
     await savedItinerary.populate([
       { path: 'user', select: 'username avatarUrl' },
-      { path: 'destinations.place', select: 'name type address coordinates images' }
+      { path: 'destinations.place', select: 'name type address images' }
     ]);
 
     res.status(201).json(savedItinerary);
@@ -393,16 +429,10 @@ exports.duplicateItinerary = async (req, res) => {
 // Add a new day to itinerary
 exports.addDay = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const { date, title, notes, location } = req.body;
@@ -439,16 +469,10 @@ exports.addDay = async (req, res) => {
 // Update a day in itinerary
 exports.updateDay = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const dayId = req.params.dayId;
@@ -458,14 +482,13 @@ exports.updateDay = async (req, res) => {
       return res.status(404).json({ message: 'Day not found' });
     }
 
-    const { date, title, notes, location, estimatedBudget, dailySummary } = req.body;
+    const { date, title, notes, location, estimatedBudget } = req.body;
 
     if (date !== undefined) day.date = date;
     if (title !== undefined) day.title = title;
     if (notes !== undefined) day.notes = notes;
     if (location !== undefined) day.location = location;
     if (estimatedBudget !== undefined) day.estimatedBudget = estimatedBudget;
-    if (dailySummary !== undefined) day.dailySummary = dailySummary;
 
     await itinerary.save();
     res.json(day);
@@ -476,28 +499,26 @@ exports.updateDay = async (req, res) => {
 };
 
 // Delete day from itinerary
+// Delete day from itinerary
 exports.deleteDay = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const dayId = req.params.dayId;
-    const day = itinerary.days.id(dayId);
-
-    if (!day) {
+    
+    // Find the day index
+    const dayIndex = itinerary.days.findIndex(day => day._id.toString() === dayId);
+    
+    if (dayIndex === -1) {
       return res.status(404).json({ message: 'Day not found' });
     }
 
-    day.remove();
+    // Remove the day using splice
+    itinerary.days.splice(dayIndex, 1);
     await itinerary.save();
 
     res.json({ message: 'Day deleted successfully' });
@@ -507,19 +528,14 @@ exports.deleteDay = async (req, res) => {
   }
 };
 
+
 // Reorder days in itinerary
 exports.reorderDays = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const { dayIds } = req.body;
@@ -548,7 +564,7 @@ exports.reorderDays = async (req, res) => {
 
     res.json({
       message: 'Days reordered successfully',
-      days: itinerary.days.map(d => ({ id: d._id, title: d.title }))
+      days: itinerary.days
     });
   } catch (error) {
     console.error('Error reordering days:', error);
@@ -561,16 +577,10 @@ exports.reorderDays = async (req, res) => {
 // Add activity to a day
 exports.addActivity = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const dayId = req.params.dayId;
@@ -582,8 +592,7 @@ exports.addActivity = async (req, res) => {
 
     const {
       place,
-      customPlaceName,
-      customPlaceDetails,
+      customPlace,
       startTime,
       endTime,
       title,
@@ -592,31 +601,24 @@ exports.addActivity = async (req, res) => {
       notes,
       transportation,
       estimatedCost,
-      bookingInfo,
       status,
-      priority,
-      weatherDependent,
-      indoorActivity
+      priority
     } = req.body;
 
     const newActivity = {
       place,
-      customPlaceName,
-      customPlaceDetails,
+      customPlace,
       startTime,
       endTime,
-      title: title || customPlaceName || (place ? 'Activity' : 'Custom Activity'),
+      title: title || (customPlace?.name || 'Activity'),
       description,
       category: category || 'sightseeing',
       notes,
       transportation: transportation || { mode: '', duration: '' },
       estimatedCost: estimatedCost || 0,
-      bookingInfo,
       status: status || 'planned',
       priority: priority || 'must-do',
-      order: day.activities.length,
-      weatherDependent: weatherDependent || false,
-      indoorActivity: indoorActivity || false
+      order: day.activities.length
     };
 
     day.activities.push(newActivity);
@@ -638,16 +640,10 @@ exports.addActivity = async (req, res) => {
 // Update activity in a day
 exports.updateActivity = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const dayId = req.params.dayId;
@@ -664,9 +660,8 @@ exports.updateActivity = async (req, res) => {
     }
 
     const updateFields = [
-      'place', 'customPlaceName', 'customPlaceDetails', 'startTime', 'endTime',
-      'title', 'description', 'category', 'notes', 'transportation', 
-      'estimatedCost', 'bookingInfo', 'status', 'priority', 'weatherDependent', 'indoorActivity'
+      'place', 'customPlace', 'startTime', 'endTime', 'title', 'description', 
+      'category', 'notes', 'transportation', 'estimatedCost', 'status', 'priority'
     ];
 
     updateFields.forEach(field => {
@@ -692,32 +687,30 @@ exports.updateActivity = async (req, res) => {
 // Delete activity from a day
 exports.deleteActivity = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const dayId = req.params.dayId;
     const activityId = req.params.activityId;
 
+    // Find the day
     const day = itinerary.days.id(dayId);
     if (!day) {
       return res.status(404).json({ message: 'Day not found' });
     }
 
-    const activity = day.activities.id(activityId);
-    if (!activity) {
+    // Find the activity index within the day
+    const activityIndex = day.activities.findIndex(activity => activity._id.toString() === activityId);
+    
+    if (activityIndex === -1) {
       return res.status(404).json({ message: 'Activity not found' });
     }
 
-    activity.remove();
+    // Remove the activity using splice
+    day.activities.splice(activityIndex, 1);
     await itinerary.save();
 
     res.json({ message: 'Activity deleted successfully' });
@@ -730,16 +723,10 @@ exports.deleteActivity = async (req, res) => {
 // Reorder activities in a day
 exports.reorderActivities = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const dayId = req.params.dayId;
@@ -790,16 +777,10 @@ exports.reorderActivities = async (req, res) => {
 // Add packing item to itinerary
 exports.addPackingItem = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const { item, category, quantity, important, notes } = req.body;
@@ -827,16 +808,10 @@ exports.addPackingItem = async (req, res) => {
 // Update packing item
 exports.updatePackingItem = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const itemId = req.params.itemId;
@@ -866,16 +841,10 @@ exports.updatePackingItem = async (req, res) => {
 // Delete packing item
 exports.deletePackingItem = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const itemId = req.params.itemId;
@@ -900,19 +869,13 @@ exports.deletePackingItem = async (req, res) => {
 // Add expense to itinerary
 exports.addExpense = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
-    const { category, description, amount, currency, date, paidBy, splitBetween } = req.body;
+    const { category, description, amount, currency, date } = req.body;
 
     const newExpense = {
       category,
@@ -920,8 +883,7 @@ exports.addExpense = async (req, res) => {
       amount,
       currency: currency || 'USD',
       date: date || new Date(),
-      paidBy: paidBy || req.userId,
-      splitBetween: splitBetween || []
+      paidBy: req.userId
     };
 
     itinerary.expenses.push(newExpense);
@@ -942,16 +904,10 @@ exports.addExpense = async (req, res) => {
 // Update expense
 exports.updateExpense = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const expenseId = req.params.expenseId;
@@ -963,15 +919,13 @@ exports.updateExpense = async (req, res) => {
 
     const oldAmount = expense.amount;
 
-    const { category, description, amount, currency, date, paidBy, splitBetween } = req.body;
+    const { category, description, amount, currency, date } = req.body;
 
     if (category !== undefined) expense.category = category;
     if (description !== undefined) expense.description = description;
     if (amount !== undefined) expense.amount = amount;
     if (currency !== undefined) expense.currency = currency;
     if (date !== undefined) expense.date = date;
-    if (paidBy !== undefined) expense.paidBy = paidBy;
-    if (splitBetween !== undefined) expense.splitBetween = splitBetween;
 
     // Update total actual spent
     if (amount !== undefined) {
@@ -989,16 +943,10 @@ exports.updateExpense = async (req, res) => {
 // Delete expense
 exports.deleteExpense = async (req, res) => {
   try {
-    const itinerary = await Itinerary.findOne({
-      _id: req.params.id,
-      $or: [
-        { user: req.userId },
-        { 'collaborators.user': req.userId, 'collaborators.role': 'editor' }
-      ]
-    });
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
 
     if (!itinerary) {
-      return res.status(404).json({ message: 'Itinerary not found or access denied' });
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
     }
 
     const expenseId = req.params.expenseId;
@@ -1012,13 +960,69 @@ exports.deleteExpense = async (req, res) => {
     expense.remove();
     
     // Update total actual spent
-    itinerary.budget.totalActual = (itinerary.budget.totalActual || 0) - amount;
+    itinerary.budget.totalActual = Math.max(0, (itinerary.budget.totalActual || 0) - amount);
     
     await itinerary.save();
 
     res.json({ message: 'Expense deleted successfully' });
   } catch (error) {
     console.error('Error deleting expense:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// VIDEO MANAGEMENT CONTROLLERS
+
+// Add video to itinerary
+exports.addVideo = async (req, res) => {
+  try {
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
+
+    if (!itinerary) {
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
+    }
+
+    const { videoId } = req.body;
+
+    // Check if video already linked
+    const existingVideo = itinerary.linkedVideos.find(v => v.video.toString() === videoId);
+    if (existingVideo) {
+      return res.status(400).json({ message: 'Video already linked to this itinerary' });
+    }
+
+    itinerary.linkedVideos.push({
+      video: videoId,
+      addedAt: new Date()
+    });
+
+    await itinerary.save();
+    await itinerary.populate('linkedVideos.video', 'title thumbnailUrl duration');
+
+    const addedVideo = itinerary.linkedVideos[itinerary.linkedVideos.length - 1];
+    res.status(201).json(addedVideo);
+  } catch (error) {
+    console.error('Error adding video:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+};
+
+// Remove video from itinerary
+exports.removeVideo = async (req, res) => {
+  try {
+    const itinerary = await checkEditPermissions(req.params.id, req.userId);
+
+    if (!itinerary) {
+      return res.status(404).json({ message: 'Itinerary not found or edit access denied' });
+    }
+
+    const { videoId } = req.body;
+
+    itinerary.linkedVideos = itinerary.linkedVideos.filter(v => v.video.toString() !== videoId);
+    await itinerary.save();
+
+    res.json({ message: 'Video removed from itinerary' });
+  } catch (error) {
+    console.error('Error removing video:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };

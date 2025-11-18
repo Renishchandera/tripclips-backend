@@ -4,6 +4,7 @@ const Like = require("../models/Like");
 const Subscription = require("../models/Subscription");
 const VideoView = require("../models/VideoView");
 const Place = require("../models/Place");
+const User = require("../models/User");
 // Save metadata after Cloudinary upload
 // Update your video controller
 exports.createFromCloudinary = async (req, res, next) => {
@@ -19,15 +20,15 @@ exports.createFromCloudinary = async (req, res, next) => {
     // Always fetch duration from Cloudinary for verification
     try {
       console.log('Fetching video duration from Cloudinary for verification...');
-      
+
       const cloudinaryResult = await cloudinary.api.resource(publicId, {
         resource_type: 'video'
       });
-      
+
       if (cloudinaryResult && cloudinaryResult.duration) {
         finalDuration = Math.round(cloudinaryResult.duration);
         console.log(`Cloudinary duration: ${finalDuration} seconds`);
-        
+
         if (duration && duration !== finalDuration) {
           console.warn(`Duration mismatch - Frontend: ${duration}s, Cloudinary: ${finalDuration}s`);
         } else if (duration) {
@@ -50,7 +51,7 @@ exports.createFromCloudinary = async (req, res, next) => {
     if (places && places.length > 0) {
       const placeDocs = await Place.find({ _id: { $in: places } });
       validPlaces = placeDocs.map(place => place._id);
-      
+
       if (validPlaces.length !== places.length) {
         console.warn(`Some place IDs were invalid. Expected: ${places.length}, Found: ${validPlaces.length}`);
       }
@@ -61,7 +62,7 @@ exports.createFromCloudinary = async (req, res, next) => {
       description,
       categories,
       places: validPlaces, // Store valid place references
-      location: location || (validPlaces.length > 0 ? 
+      location: location || (validPlaces.length > 0 ?
         validPlaces.map(p => p.name).join(', ') : ''), // Generate location string
       publicId,
       videoUrl,
@@ -73,13 +74,17 @@ exports.createFromCloudinary = async (req, res, next) => {
       }),
       uploadedBy: req.user?._id,
     });
-    
+
+    await User.findByIdAndUpdate(
+      req.user.id,
+      { $inc: { videosCount: 1 } },
+    );
     // Populate the places and uploadedBy fields
     await doc.populate([
       { path: "uploadedBy", select: "username avatarUrl" },
       { path: "places", select: "name type address coordinates" }
     ]);
-    
+
     res.status(201).json(doc);
   } catch (e) {
     next(e);
@@ -91,10 +96,10 @@ exports.list = async (req, res, next) => {
     const { q, category, page = 1, limit = 12 } = req.query;
 
     const filter = {};
-    
+
     if (q) {
       const searchRegex = new RegExp(q, "i");
-      
+
       // Special handling for hashtag searches
       if (q.startsWith('#')) {
         // Exact hashtag search (without the #)
@@ -107,14 +112,14 @@ exports.list = async (req, res, next) => {
           { categories: searchRegex },
           { searchKeywords: { $in: [searchRegex] } },
         ];
-        
+
         // Add location search for short, location-like queries
         if (q.length > 2 && q.split(' ').length <= 2) {
           filter.$or.push({ location: searchRegex });
         }
       }
     }
-    
+
     // Filter by specific category
     if (category && category !== "All") {
       filter.categories = category;
@@ -233,7 +238,7 @@ exports.remove = async (req, res, next) => {
 
     await cloudinary.uploader.destroy(v.publicId, { resource_type: "video" });
     await v.deleteOne();
-   
+
     res.json({ message: "Deleted" });
   } catch (e) {
     next(e);

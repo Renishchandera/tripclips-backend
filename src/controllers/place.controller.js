@@ -171,33 +171,66 @@ exports.updatePlace = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const place = await Place.findOne({
-      _id: req.params.id,
-      $or: [
-        { contributedBy: req.userId },
-        { verified: false } // Allow updates to unverified places
-      ]
-    });
-
+    // First, check if the place exists
+    const place = await Place.findById(req.params.id);
+    
     if (!place) {
-      return res.status(404).json({ message: 'Place not found or access denied' });
+      return res.status(404).json({ message: 'Place not found' });
+    }
+
+    // Check permissions
+    const isOwner = place.contributedBy && place.contributedBy.toString() === req.userId;
+    const isAdmin = req.user.role === 'admin'; // Assuming you have user role
+    
+    // Allow update if:
+    // 1. User is the contributor, OR
+    // 2. Place is not verified, OR  
+    // 3. User is admin
+    if (!isOwner && place.verified && !isAdmin) {
+      return res.status(403).json({ message: 'Access denied. Only verified place owners or admins can update this place.' });
     }
 
     // Update fields
     Object.keys(req.body).forEach(key => {
-      if (req.body[key] !== undefined) {
+      if (req.body[key] !== undefined && key !== '_id') { // Prevent _id changes
         place[key] = req.body[key];
       }
     });
 
-    place.lastVerified = new Date();
+    // If user is admin updating someone else's place, don't change contributedBy
+    if (isAdmin && !isOwner) {
+      place.lastVerified = new Date();
+      place.verified = true; // Admin can verify while updating
+    } else {
+      place.lastVerified = new Date();
+      // Reset verified status if non-admin is editing (needs re-verification)
+      place.verified = false;
+    }
+
     const updatedPlace = await place.save();
 
-    await updatedPlace.populate('contributedBy', 'name profilePicture');
+    await updatedPlace.populate('contributedBy', 'username displayName avatarUrl');
 
     res.json(updatedPlace);
   } catch (error) {
     console.error('Error updating place:', error);
+    
+    // Handle Mongoose validation errors
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ 
+        message: 'Validation error', 
+        errors: Object.values(error.errors).map(err => err.message) 
+      });
+    }
+    
+    // Handle duplicate key errors
+    if (error.code === 11000) {
+      return res.status(400).json({ 
+        message: 'Duplicate value error', 
+        field: Object.keys(error.keyPattern)[0]
+      });
+    }
+    
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
@@ -435,7 +468,7 @@ exports.searchPlaces = async (req, res) => {
       .sort({ score: { $meta: 'textScore' } })
       .skip(skip)
       .limit(parseInt(limit))
-      .populate('contributedBy', 'name profilePicture');
+      .populate('contributedBy', 'name avatarUrl');
 
     const total = await Place.countDocuments({
       $text: { $search: query },
@@ -454,6 +487,19 @@ exports.searchPlaces = async (req, res) => {
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 };
+//TODO: In Future!!, current implementation is using MongoDB's native text search which is good for:
+
+// Simple to implement
+// Built-in relevance scoring
+// Good performance for moderate datasets
+// No external dependencies
+
+// For production apps with heavy search needs, consider:
+// Adding more fields to the text index
+// Implementing autocomplete with n-grams (Learn!)
+// Using Elasticsearch or Algolia for advanced features (Learn!)
+// Adding caching for frequent searches
+
 
 // Get places by type/category
 exports.getPlacesByType = async (req, res) => {

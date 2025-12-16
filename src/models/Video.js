@@ -15,13 +15,11 @@ const VideoSchema = new mongoose.Schema(
       },
     },
     
-    // NEW: Reference to actual Place documents
     places: [{
       type: mongoose.Schema.Types.ObjectId,
       ref: "Place"
     }],
     
-    // Keep string location for backward compatibility/search
     location: String,
     
     videoUrl: { type: String, required: true },

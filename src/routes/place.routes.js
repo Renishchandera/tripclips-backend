@@ -3,7 +3,7 @@ const router = express.Router();
 const placeController = require('../controllers/place.controller');
 const { body, param, query } = require('express-validator');
 const auth = require('../middlewares/auth');
-
+const {requireAdmin} = require("../middlewares/roles");
 // Validation rules
 const placeValidation = [
   body('name').trim().isLength({ min: 1 }).withMessage('Name is required'),
@@ -117,10 +117,10 @@ router.post('/', placeValidation, placeController.createPlace);
 router.put('/:id', [
   param('id').isMongoId().withMessage('Invalid place ID'),
   ...placeValidation
-], placeController.updatePlace);
+], requireAdmin , placeController.updatePlace);
 router.delete('/:id', [
   param('id').isMongoId().withMessage('Invalid place ID')
-], placeController.deletePlace);
+], requireAdmin, placeController.deletePlace);
 
 // Vibe rating operations
 router.post('/:id/vibe-ratings', [

@@ -404,10 +404,10 @@ placeSchema.methods.calculatePopularity = function() {
     return sum + (this.vibeRatings[vibe]?.average || 0);
   }, 0) / allVibes.length;
   
-  const mediaWeight = (this.images?.length || 0) * 2;
-  const videoWeight = (this.videos?.length || 0) * 5;
+ // const mediaWeight = (this.images?.length || 0) * 2;
+  //const videoWeight = (this.videos?.length || 0) * 5;
   
-  return baseScore + vibeWeight + mediaWeight + videoWeight;
+  return baseScore + vibeWeight;
 };
 
 // Method to update vibe rating averages

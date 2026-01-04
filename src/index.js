@@ -5,7 +5,7 @@ const mongoose = require("mongoose");
 const morgan = require("morgan");
 const helmet = require("helmet");
 const cors = require("cors");
-
+const cookieParser = require("cookie-parser");
 const authRoutes = require("./routes/auth.routes");
 const videoRoutes = require("./routes/video.routes");
 const itineraryRoutes = require("./routes/itinerary.routes");
@@ -23,7 +23,21 @@ const app = express();
 
 // Middlewares
 app.use(express.json());
-app.use(cors());
+app.use(cookieParser());
+// Add this in your server.js / app.js
+app.use((req, res, next) => {
+    console.log("--- DEBUG LOG START ---");
+    console.log(`Method: ${req.method} | Path: ${req.url}`);
+    console.log("Body:", req.body);
+    console.log("Cookies:", req.cookies);
+    console.log("--- DEBUG LOG END ---");
+    next();
+});
+app.use(cors({
+    origin: 'http://localhost:5173', // Your frontend URL
+    credentials: true                // Required for cookies
+}));
+
 app.use(helmet());
 app.use(morgan("dev"));
 

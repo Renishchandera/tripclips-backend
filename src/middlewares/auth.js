@@ -26,10 +26,11 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
 module.exports = async (req, res, next) => {
-  const token = req.headers.authorization?.split(" ")[1];
-  
+  // const token = req.headers.authorization?.split(" ")[1];
+  //read token from cookie instead of authorization header
+  const token = req.cookies.token;
   if (!token) {
-    return res.status(401).json({ message: "No token provided" });
+    return res.status(401).json({ message: "Authentication Required" });
   }
   
   try {
